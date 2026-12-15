@@ -1,0 +1,275 @@
+"""Bidirectional DB -> SDTF -> Edit -> DB round-trip and progress-preserving smart sync tests."""
+
+from __future__ import annotations
+
+from backend.db.connection import DatabaseManager
+from backend.parser import (
+    import_sdtf_bundle,
+    parse_import,
+    serialize_chapter,
+    serialize_subject,
+    serialize_topic,
+    sync_sdtf_to_scope,
+)
+from backend.repositories import (
+    BackupRepository,
+    CatalogRepository,
+    GlossaryRepository,
+    ProgressRepository,
+    QuestionRepository,
+)
+
+
+def test_full_seeded_questions_lossless_round_trip(seeded_db: DatabaseManager) -> None:
+    """All seeded questions across subjects serialize and re-parse with 0 errors."""
+    qrepo = QuestionRepository(seeded_db)
+    expected_total = qrepo.count_questions(status="active")
+    assert expected_total > 0
+
+    total_parsed = 0
+    for subject_id in ("infosec", "bigdata"):
+        expected_count = qrepo.count_questions(subject_id=subject_id, status="active")
+        sdtf_text = serialize_subject(seeded_db, subject_id, include_ids=True)
+        parsed = parse_import(sdtf_text)
+        assert parsed["valid"] is True, f"Errors in {subject_id}: {parsed['errors']}"
+        assert len(parsed["questions"]) == expected_count
+        total_parsed += len(parsed["questions"])
+
+        # Spot-verify exact payload & answer_hash preservation for every single question
+        db_map = {q["id"]: q for q in qrepo.list_questions(subject_id=subject_id, status="active")}
+        for pq in parsed["questions"]:
+            qid = pq["id"]
+            assert qid in db_map
+            orig = db_map[qid]
+            assert pq["qtype"] == orig["qtype"]
+            assert pq["prompt"] == orig["prompt"]
+            assert pq["payload"] == orig["payload"]
+            assert pq["answer_hash"] == orig["answer_hash"]
+            assert pq["ref"] == orig["ref"]
+            assert pq["tags"] == orig["tags"]
+
+    assert total_parsed == expected_total
+
+
+def test_db_sdtf_edit_db_smart_sync_preserves_progress_and_detects_answer_change(
+    seeded_db: DatabaseManager,
+) -> None:
+    """DB -> SDTF -> Edit -> DB preserves question_progress on text/feedback edits and detects key flips."""
+    qrepo = QuestionRepository(seeded_db)
+    prepo = ProgressRepository(seeded_db)
+    grepo = GlossaryRepository(seeded_db)
+    catalog = CatalogRepository(seeded_db)
+    backup = BackupRepository(seeded_db)
+
+    # 1. Establish mastery progress on two real questions in chapter bd5
+    bd5_qs = qrepo.list_questions(chapter_id="bd5", status="active")
+    mcq_q = next(q for q in bd5_qs if q["qtype"] == "mcq")
+    tf_q = next(q for q in bd5_qs if q["qtype"] == "tf")
+
+    prepo.record_attempt(mcq_q["id"], is_correct=True)
+    prepo.record_attempt(mcq_q["id"], is_correct=True)
+    assert prepo.get_progress(mcq_q["id"])["mastery_status"] == "mastered"
+
+    prepo.record_attempt(tf_q["id"], is_correct=True)
+    prepo.record_attempt(tf_q["id"], is_correct=True)
+    assert prepo.get_progress(tf_q["id"])["mastery_status"] == "mastered"
+
+    # 2. Export topic to SDTF v1 with [@id: ...]
+    topic_id = mcq_q["topic_id"]
+    assert topic_id is not None
+    exported = serialize_topic(seeded_db, topic_id, include_ids=True)
+    assert f"[@id: {mcq_q['id']}]" in exported
+
+    # 3. Edit MCQ prompt + add per-option feedback a:/b:/c:/d: WITHOUT changing correct answer
+    edited_block = f"""### Topic: MapReduce Fundamentals | {catalog.get_topic(topic_id)['slug']}
+Summary: Updated summary for MapReduce topic
+Term: Combiner | Local Aggregator | Reduces data transferred during Shuffle | Mini-Reducer
+
+[@id: {mcq_q['id']}]
+{mcq_q['prompt']} (Updated wording)
+*A: {mcq_q['payload']['options'][0]}
+a: Correct; this is the core principle of moving computation to data
+B: {mcq_q['payload']['options'][1]}
+b: Incorrect; NameNode does not store the data blocks themselves
+C: {mcq_q['payload']['options'][2]}
+c: Incorrect; aggregating on a single server contradicts the cluster model
+D: {mcq_q['payload']['options'][3]}
+d: Incorrect; transferring all blocks to the client saturates the network
+Ref: Lecture 5 - Updated
+Tags: MapReduce, HDFS
+
+What is a mini-reducer that runs locally on mapper output called?
+Ans: Combiner | MapReduce Combiner
+Explain: The Combiner reduces intermediate data size before Shuffle.
+"""
+    sync_res = sync_sdtf_to_scope(
+        seeded_db,
+        edited_block,
+        chapter_id="bd5",
+        topic_id=topic_id,
+        delete_missing=False,
+        backup_repo=backup,
+    )
+    assert sync_res["ok"] is True
+    assert mcq_q["id"] in sync_res["updated_ids"]
+    assert len(sync_res["created_ids"]) == 1
+    assert sync_res["answer_key_changed_ids"] == []
+
+    # Verify DB updated in place & progress 100% preserved!
+    updated_mcq = qrepo.get_question(mcq_q["id"])
+    assert updated_mcq is not None
+    assert updated_mcq["prompt"].endswith("(Updated wording)")
+    assert updated_mcq["payload"]["option_feedback"]["A"].startswith("Correct;")
+    assert updated_mcq["payload"]["option_feedback"]["B"].startswith("Incorrect;")
+    assert updated_mcq["tags"] == ["MapReduce", "HDFS"]
+    assert grepo.get_primer(topic_id)["summary"] == "Updated summary for MapReduce topic"
+    assert any(t["term"] == "Combiner" for t in grepo.list_terms(chapter_id="bd5"))
+
+    prog_after_text_edit = prepo.get_progress(mcq_q["id"])
+    assert prog_after_text_edit is not None
+    assert prog_after_text_edit["streak"] == 2
+    assert prog_after_text_edit["mastery_status"] == "mastered"
+
+    # 4. Flip answer key on tf_q: dry_run detects answer_key_changed_ids without mutating DB
+    flipped_answer = not bool(tf_q["payload"]["answer"])
+    flipped_tf_sdtf = f"""[@id: {tf_q['id']}]
+{tf_q['prompt']}
+{"*A: True" if flipped_answer else "A: True"}
+a: Explanation for True option
+{"B: False" if flipped_answer else "*B: False"}
+b: Explanation for False option
+"""
+    preview = sync_sdtf_to_scope(
+        seeded_db,
+        flipped_tf_sdtf,
+        chapter_id="bd5",
+        topic_id=tf_q["topic_id"],
+        dry_run=True,
+        backup_repo=backup,
+    )
+    assert preview["ok"] is True
+    assert preview["dry_run"] is True
+    assert preview["answer_key_changed_ids"] == [tf_q["id"]]
+    # Still unchanged in DB after dry_run
+    assert qrepo.get_question(tf_q["id"])["payload"]["answer"] == tf_q["payload"]["answer"]
+
+    # 5. Apply sync keeping progress by default, then apply with explicit reset_question_ids
+    applied_keep = sync_sdtf_to_scope(
+        seeded_db,
+        flipped_tf_sdtf,
+        chapter_id="bd5",
+        topic_id=tf_q["topic_id"],
+        reset_progress_on_answer_change=False,
+        backup_repo=backup,
+    )
+    assert applied_keep["ok"] is True
+    assert applied_keep["answer_key_changed_ids"] == [tf_q["id"]]
+    assert applied_keep["progress_reset_ids"] == []
+    assert applied_keep["snapshot_id"] is not None
+    assert prepo.get_progress(tf_q["id"])["streak"] == 2
+
+    # Flip back with reset_progress_on_answer_change=True -> resets ONLY tf_q progress
+    unflipped_tf_sdtf = f"""[@id: {tf_q['id']}]
+{tf_q['prompt']}
+{"*A: True" if not flipped_answer else "A: True"}
+{"B: False" if not flipped_answer else "*B: False"}
+"""
+    applied_reset = sync_sdtf_to_scope(
+        seeded_db,
+        unflipped_tf_sdtf,
+        chapter_id="bd5",
+        topic_id=tf_q["topic_id"],
+        reset_progress_on_answer_change=True,
+        backup_repo=backup,
+    )
+    assert applied_reset["ok"] is True
+    assert applied_reset["progress_reset_ids"] == [tf_q["id"]]
+    assert prepo.get_progress(tf_q["id"]) is None
+    # Unrelated question progress remains untouched
+    assert prepo.get_progress(mcq_q["id"])["streak"] == 2
+
+
+def test_sync_delete_missing_and_invalid_abort(seeded_db: DatabaseManager) -> None:
+    """Full-scope sync soft-trashes omitted questions with snapshot; invalid syntax aborts cleanly."""
+    qrepo = QuestionRepository(seeded_db)
+    backup = BackupRepository(seeded_db)
+
+    # Invalid syntax must abort with zero mutations
+    before_count = qrepo.count_questions(chapter_id="bd5", status="active")
+    bad_sync = sync_sdtf_to_scope(
+        seeded_db,
+        "Broken question with no answer?\nA: One\nB: Two",
+        chapter_id="bd5",
+        delete_missing=True,
+        backup_repo=backup,
+    )
+    assert bad_sync["ok"] is False
+    assert bad_sync["errors"][0]["code"] == "MISSING_ANSWER"
+    assert qrepo.count_questions(chapter_id="bd5", status="active") == before_count
+
+    # delete_missing=True on a single topic soft-trashes omitted questions and snapshots first
+    topic_qs = qrepo.list_questions(topic_id="bd5-yarn", status="active")
+    assert len(topic_qs) >= 2
+    keep_q = topic_qs[0]
+    partial_sdtf = serialize_chapter(seeded_db, "bd5", include_ids=True)
+    assert "### Topic:" in partial_sdtf
+
+    single_keep = f"[@id: {keep_q['id']}]\n{keep_q['prompt']}\n*A: Keep\nB: Other\n"
+    res = sync_sdtf_to_scope(
+        seeded_db,
+        single_keep,
+        chapter_id="bd5",
+        topic_id="bd5-yarn",
+        delete_missing=True,
+        backup_repo=backup,
+    )
+    assert res["ok"] is True
+    assert len(res["trashed_ids"]) == len(topic_qs) - 1
+    assert res["snapshot_id"] is not None
+    assert qrepo.count_questions(topic_id="bd5-yarn", status="active") == 1
+    assert qrepo.count_questions(topic_id="bd5-yarn", status="trashed") == len(topic_qs) - 1
+
+
+def test_import_sdtf_bundle_creates_new_subject_chapter_topics_and_questions(
+    seeded_db: DatabaseManager,
+) -> None:
+    """Context-aware bundle import creates entire subject hierarchy from SDTF v1 headers."""
+    catalog = CatalogRepository(seeded_db)
+    qrepo = QuestionRepository(seeded_db)
+    grepo = GlossaryRepository(seeded_db)
+
+    bundle = """
+# Subject: Computer Networks | Computer Networks | CS301 | networks
+## Chapter: Chapter 1: Transport Layer | Transport Layer | net-ch1
+### Topic: TCP Protocol | net-tcp
+Summary: Reliable connection-oriented transport with flow and congestion control
+Point: Three-Way Handshake | Three-Way Handshake | SYN then SYN-ACK then ACK | Establishes a TCP connection
+Compare: TCP vs UDP | TCP is reliable and ordered, whereas UDP is fast and connectionless
+Term: Congestion Window | Congestion Window | Limit of unacknowledged data allowed in flight | cwnd
+
+Which flag initiates a TCP connection?
+*A: SYN
+a: Correct; initiates the three-way handshake
+B: FIN
+b: Incorrect; used to terminate the connection
+C: RST
+c: Incorrect; immediately resets the connection
+D: URG
+d: Incorrect; indicates urgent data
+Tags: SYN, FIN
+"""
+    res = import_sdtf_bundle(seeded_db, bundle)
+    assert res["ok"] is True
+    assert res["created_subjects"] == ["networks"]
+    assert res["created_chapters"] == ["net-ch1"]
+    assert len(res["created_topics"]) == 1
+    assert len(res["created_questions"]) == 1
+    assert res["primers_upserted"] == 1
+    assert res["glossary_upserted"] == 1
+
+    sub = catalog.get_subject("networks")
+    assert sub is not None and sub["code"] == "CS301"
+    qs = qrepo.list_questions(chapter_id="net-ch1")
+    assert len(qs) == 1
+    assert qs[0]["payload"]["option_feedback"]["A"].startswith("Correct;")
+    assert len(grepo.list_terms(chapter_id="net-ch1")) == 1

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="StudyDrill">
+  <rect x=".75" y=".75" width="46.5" height="46.5" rx="12.5" fill="#0F1A16" stroke="#2C5A4A" stroke-width="1.5"/>
+  <g fill="none" stroke="#34C791" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 -2.5)">
+    <path d="M10 27 19 36 38 17M38 17H27M38 17V28"/>
+  </g>
+</svg>

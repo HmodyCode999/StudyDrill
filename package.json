@@ -1,0 +1,18 @@
+{
+  "name": "studydrill",
+  "version": "3.0.0",
+  "description": "StudyDrill v3.0 — Local-First Desktop Academic Workstation (PyWebView + SQLite WAL + React 19 + SDTF v1)",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "npm --prefix frontend run dev",
+    "build": "npm --prefix frontend run build",
+    "typecheck": "npm --prefix frontend run typecheck",
+    "test:frontend": "npm --prefix frontend run test",
+    "test:backend": "pytest tests/backend",
+    "lint:backend": "ruff check .",
+    "start": "python app.py",
+    "start:dev": "python app.py --dev",
+    "release:build": "python scripts/build_release.py"
+  }
+}

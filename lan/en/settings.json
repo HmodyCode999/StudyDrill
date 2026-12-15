@@ -1,0 +1,27 @@
+{
+  "settings": {
+    "title": "Settings",
+    "subtitle": "Audio, visuals, theme, and backups.",
+    "tabGeneral": "General",
+    "tabBackup": "Backups",
+    "groupFeedback": "Audio & Effects",
+    "soundEnabledTitle": "Sound Effects",
+    "soundEnabledDesc": "Play sounds on right and wrong answers.",
+    "testSoundBtn": "Test",
+    "soundVolumeTitle": "Volume",
+    "soundVolumeDesc": "Adjust sound volume.",
+    "volumeSoft": "Soft",
+    "volumeMedium": "Medium",
+    "volumeClear": "Loud",
+    "visualFxTitle": "Visual Effects",
+    "visualFxDesc": "Answer glow, sparks, and streak motion.",
+    "groupAppearance": "Appearance & Language",
+    "themeTitle": "Theme",
+    "themeDesc": "Dark, Light, or Paper.",
+    "languageTitle": "Language",
+    "languageDesc": "Arabic or English.",
+    "groupExperience": "Other",
+    "keyboardHintsTitle": "Keyboard Hints",
+    "keyboardHintsDesc": "Show shortcut keys next to buttons."
+  }
+}

@@ -1,0 +1,50 @@
+# Dependencies & Build Outputs
+node_modules/
+dist/
+build/
+release/
+.vite/
+*.spec
+*.build/
+*.dist/
+*.onefile-build/
+
+# Python & Tooling Caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.venv/
+venv/
+*.egg-info/
+
+# Local Runtime Data, SQLite Databases & User Backups
+portable_data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sdbackup
+*.log
+
+# Private / Extra Local Content
+_content/
+_extra/
+content/
+extra/
+
+# IDE, OS & Environment Files
+.agents/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.local
+.env
+.env.*

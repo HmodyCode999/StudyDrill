@@ -1,0 +1,27 @@
+{
+  "settings": {
+    "title": "الإعدادات",
+    "subtitle": "الصوت، المؤثرات، المظهر، والنسخ الاحتياطي.",
+    "tabGeneral": "عام",
+    "tabBackup": "النسخ الاحتياطي",
+    "groupFeedback": "الصوت والمؤثرات",
+    "soundEnabledTitle": "المؤثرات الصوتية",
+    "soundEnabledDesc": "أصوات عند الإجابة الصحيحة والخطأ.",
+    "testSoundBtn": "جرّب",
+    "soundVolumeTitle": "مستوى الصوت",
+    "soundVolumeDesc": "درجة علوّ الصوت.",
+    "volumeSoft": "هادئ",
+    "volumeMedium": "متوسط",
+    "volumeClear": "واضح",
+    "visualFxTitle": "المؤثرات البصرية",
+    "visualFxDesc": "تأثيرات الإجابة والستريك.",
+    "groupAppearance": "المظهر واللغة",
+    "themeTitle": "المظهر",
+    "themeDesc": "داكن، فاتح، أو ورقي.",
+    "languageTitle": "اللغة",
+    "languageDesc": "العربية أو English.",
+    "groupExperience": "أخرى",
+    "keyboardHintsTitle": "تلميحات الاختصارات",
+    "keyboardHintsDesc": "إظهار مفاتيح الاختصارات بجانب الأزرار."
+  }
+}

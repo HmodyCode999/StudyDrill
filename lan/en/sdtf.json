@@ -1,0 +1,30 @@
+{
+  "sdtf": {
+    "diag": {
+      "ANSWER_LENGTH_BIAS": "Correct option ({correctLen} chars) is disproportionately longer than distractors (avg {avgDistractor} chars); consider balancing option lengths.",
+      "INVALID_ANSWER_LETTER_EMPTY": "Empty Ans: specification.",
+      "INVALID_ANSWER_LETTER_TOKEN": "Invalid answer letter '{token}' in 'Ans: {ansRaw}'.",
+      "INVALID_ANSWER_LETTER_UNDECLARED": "Answer letter '{token}' does not match any declared option.",
+      "MISSING_PROMPT": "Question block is missing a prompt before its options or answer.",
+      "TOO_FEW_OPTIONS": "Choice question must declare at least 2 options.",
+      "ANSWER_CONFLICT": "Answer conflict: starred option(s) [{starred}] disagree with 'Ans: {ansRaw}' ([{ansLetters}]).",
+      "ANSWER_CONFLICT_TF": "True/False question cannot have multiple correct answers.",
+      "MISSING_ANSWER": "Missing correct answer: mark option(s) with '*' or provide an 'Ans:' line.",
+      "MISSING_ANSWER_SHORT": "Short-answer 'Ans:' line must contain at least one accepted answer.",
+      "NON_CONTIGUOUS_OPTION_LETTERS": "Option letters [{letters}] are not contiguous starting at A.",
+      "TOO_FEW_ORDER_ITEMS": "Ordering question requires at least 2 numbered items (1:, 2:, ...).",
+      "NON_SEQUENTIAL_ORDER_NUMBERS": "Ordering step numbers [{numbers}] are not sequential starting from 1.",
+      "UNRECOGNIZED_QUESTION_BLOCK": "Question prompt has no options, 'Ans:', ordering steps, or flashcard bullets.",
+      "DUPLICATE_QUESTION_IN_DOC": "Duplicate question detected (matches question at line {firstLine}).",
+      "DUPLICATE_QUESTION_EXISTING": "Question already exists in database ({refLabel}).",
+      "INVALID_ID_TAG": "Empty or invalid [@id:] tag.",
+      "ORPHAN_PRIMER_DIRECTIVE": "'{directive}' appeared before any '### Topic:' header.",
+      "MIXED_QUESTION_SYNTAX": "Cannot mix '{token}' with '{bodyKind}' syntax in the same question.",
+      "DUPLICATE_OPTION_LETTER": "Duplicate option letter '{letter}:' in the same question.",
+      "DUPLICATE_OPTION": "Duplicate option text '{optionText}' (already declared at line {firstLine}).",
+      "ORPHAN_OPTION_FEEDBACK": "Feedback '{rawLetter}:' has no matching uppercase option '{letter}:'.",
+      "DUPLICATE_OPTION_FEEDBACK": "Duplicate feedback for option '{letter}:'; keeping latest.",
+      "UNEXPECTED_LINE": "Unexpected line inside question block: '{lineText}'"
+    }
+  }
+}

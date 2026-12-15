@@ -1,0 +1,444 @@
+{
+  "schema_version": "sdtf-v1-golden-1",
+  "description": "Canonical shared test fixture for SDTF v1 parsers (Python backend and TypeScript frontend).",
+  "cases": [
+    {
+      "id": "full_context_headers_primers_glossary_and_all_six_types",
+      "description": "Full document with Subject/Chapter/Topic headers, Summary/Point/Compare/Term directives, [@id] tags, and all 6 question types including per-option feedback.",
+      "input": "# Subject: البيانات الضخمة | Big Data Analytics | IS303 | bigdata\n## Chapter: الفصل الخامس: MapReduce و YARN | Chapter 5: MapReduce & YARN | bd5\n### Topic: معمارية YARN وإدارة الموارد | bd5-yarn\nSummary: فصل طبقة إدارة موارد الكلاستر عن منطق معالجة البيانات في Hadoop 2.x\nPoint: ResourceManager | مدير الموارد | العقل المركزي لتوزيع الـ Containers على التطبيقات | يعمل على الـ Master Node\nCompare: ResourceManager vs NodeManager | الأول مدير مركزي للكلاستر كله، والثاني وكيل محلي على كل سيرفر\nTerm: Container | حاوية موارد | وحدة تخصيص RAM و CPU لمهمة محددة في YARN | 2 vCores + 4GB RAM\n\n[@id: bd5-12]\nWhich daemon arbitrates cluster resources across all competing applications in Hadoop 2.x?\nA: NameNode\na: غلط؛ الـ NameNode بيدير شجرة الملفات والـ Metadata في HDFS ومش مسؤول عن توزيع الـ RAM والـ CPU\n*B: ResourceManager\nb: صح؛ هو العقل المركزي في YARN المسؤول عن جدولة الموارد وتوزيع الـ Containers على التطبيقات\nC: Secondary NameNode\nc: غلط؛ وظيفته دمج الـ EditLogs مع الـ FsImage دورياً فقط ومش بيدير موارد\nD: JobTracker\nd: غلط؛ دا كان في Hadoop 1.x واتلغى في الإصدار التاني\nRef: Lecture 5 - Slide 14\nTags: ResourceManager, NameNode\n\nHDFS is suited for low-latency random record updates and OLTP workloads.\nA: True\na: غلط؛ HDFS مبني على نموذج Write-Once-Read-Many ومينفعش للتعديل العشوائي السريع\n*B: False\nb: صح؛ للعمليات الفورية والتعديلات اللحظية بنستخدم قواعد OLTP أو HBase مش HDFS الخام\n\nSelect ALL daemons that run on Worker Nodes in a standard Hadoop 2.x cluster:\n*A: DataNode\na: صح؛ بيخزن الـ Blocks الفعلية على العقدة العاملة\n*B: NodeManager\nb: صح؛ بيراقب استهلاك الـ Containers على نفس العقدة العاملة\nC: ResourceManager\nc: غلط؛ بيشتغل على الـ Master Node مش الـ Worker\nD: NameNode\nd: غلط؛ بيدير الـ Metadata من الـ Master Node\n\nThe maximum acceptable amount of data loss measured in time is called _______.\nAns: RPO | Recovery Point Objective\nHint: Think about recovery point in time vs recovery time duration\nExplain: الـ RPO بيقيس أقصى كمية بيانات مقبول خسارتها زمنياً، عكس الـ RTO اللي بيقيس وقت استعادة الخدمة\n\nOrder the execution phases of a MapReduce job from start to finish:\n1: Input Splits\n2: Map Phase\n3: Shuffle and Sort\n4: Reduce Phase\nExplain: الداتا بتتقسم Splits الأول، تتعالج في Map، تتفرز وتتجمع بالـ Key في الـ Shuffle، وبعدين Reduce يطلع الناتج\n\nCompare Authentication and Authorization with concrete examples:\n- Authentication: إثبات الهوية (إنت مين؟) زي تسجيل الدخول بباسورد أو بصمة\n- Authorization: فحص الصلاحيات (مسموح لك تعمل إيه؟) زي السماح بقراءة ملف ومنع حذفه\n- Dependency: الـ Authorization مستحيل يشتغل قبل ما الـ Authentication ينجح الأول\nRef: Lecture 1 - Slide 9",
+      "expected": {
+        "source_format": "sdtf",
+        "valid": true,
+        "subjects": [
+          {
+            "name": "البيانات الضخمة",
+            "name_en": "Big Data Analytics",
+            "code": "IS303",
+            "id": "bigdata"
+          }
+        ],
+        "chapters": [
+          {
+            "name": "الفصل الخامس: MapReduce و YARN",
+            "name_en": "Chapter 5: MapReduce & YARN",
+            "id": "bd5",
+            "subject_id": "bigdata"
+          }
+        ],
+        "topics": [
+          {
+            "title": "معمارية YARN وإدارة الموارد",
+            "slug": "bd5-yarn",
+            "chapter_id": "bd5",
+            "subject_id": "bigdata",
+            "primer": {
+              "summary": "فصل طبقة إدارة موارد الكلاستر عن منطق معالجة البيانات في Hadoop 2.x",
+              "points": [
+                {
+                  "term": "ResourceManager",
+                  "ar": "مدير الموارد",
+                  "def": "العقل المركزي لتوزيع الـ Containers على التطبيقات",
+                  "example": "يعمل على الـ Master Node"
+                }
+              ],
+              "compare": [
+                {
+                  "a": "ResourceManager",
+                  "b": "NodeManager",
+                  "diff": "الأول مدير مركزي للكلاستر كله، والثاني وكيل محلي على كل سيرفر"
+                }
+              ]
+            }
+          }
+        ],
+        "glossary": [
+          {
+            "term": "Container",
+            "ar": "حاوية موارد",
+            "definition": "وحدة تخصيص RAM و CPU لمهمة محددة في YARN",
+            "example": "2 vCores + 4GB RAM",
+            "topic_slug": "bd5-yarn"
+          }
+        ],
+        "questions": [
+          {
+            "id": "bd5-12",
+            "qtype": "mcq",
+            "prompt": "Which daemon arbitrates cluster resources across all competing applications in Hadoop 2.x?",
+            "topic_slug": "bd5-yarn",
+            "payload": {
+              "options": ["NameNode", "ResourceManager", "Secondary NameNode", "JobTracker"],
+              "answer": 1,
+              "option_feedback": {
+                "A": "غلط؛ الـ NameNode بيدير شجرة الملفات والـ Metadata في HDFS ومش مسؤول عن توزيع الـ RAM والـ CPU",
+                "B": "صح؛ هو العقل المركزي في YARN المسؤول عن جدولة الموارد وتوزيع الـ Containers على التطبيقات",
+                "C": "غلط؛ وظيفته دمج الـ EditLogs مع الـ FsImage دورياً فقط ومش بيدير موارد",
+                "D": "غلط؛ دا كان في Hadoop 1.x واتلغى في الإصدار التاني"
+              }
+            },
+            "explanation": "",
+            "hint": "",
+            "ref": "Lecture 5 - Slide 14",
+            "tags": ["ResourceManager", "NameNode"]
+          },
+          {
+            "id": null,
+            "qtype": "tf",
+            "prompt": "HDFS is suited for low-latency random record updates and OLTP workloads.",
+            "topic_slug": "bd5-yarn",
+            "payload": {
+              "answer": false,
+              "option_feedback": {
+                "A": "غلط؛ HDFS مبني على نموذج Write-Once-Read-Many ومينفعش للتعديل العشوائي السريع",
+                "B": "صح؛ للعمليات الفورية والتعديلات اللحظية بنستخدم قواعد OLTP أو HBase مش HDFS الخام"
+              }
+            },
+            "explanation": "",
+            "hint": "",
+            "ref": "",
+            "tags": []
+          },
+          {
+            "id": null,
+            "qtype": "multi",
+            "prompt": "Select ALL daemons that run on Worker Nodes in a standard Hadoop 2.x cluster:",
+            "topic_slug": "bd5-yarn",
+            "payload": {
+              "options": ["DataNode", "NodeManager", "ResourceManager", "NameNode"],
+              "answers": [0, 1],
+              "option_feedback": {
+                "A": "صح؛ بيخزن الـ Blocks الفعلية على العقدة العاملة",
+                "B": "صح؛ بيراقب استهلاك الـ Containers على نفس العقدة العاملة",
+                "C": "غلط؛ بيشتغل على الـ Master Node مش الـ Worker",
+                "D": "غلط؛ بيدير الـ Metadata من الـ Master Node"
+              }
+            },
+            "explanation": "",
+            "hint": "",
+            "ref": "",
+            "tags": []
+          },
+          {
+            "id": null,
+            "qtype": "short",
+            "prompt": "The maximum acceptable amount of data loss measured in time is called _______.",
+            "topic_slug": "bd5-yarn",
+            "payload": {
+              "accepted": ["RPO", "Recovery Point Objective"]
+            },
+            "explanation": "الـ RPO بيقيس أقصى كمية بيانات مقبول خسارتها زمنياً، عكس الـ RTO اللي بيقيس وقت استعادة الخدمة",
+            "hint": "Think about recovery point in time vs recovery time duration",
+            "ref": "",
+            "tags": []
+          },
+          {
+            "id": null,
+            "qtype": "order",
+            "prompt": "Order the execution phases of a MapReduce job from start to finish:",
+            "topic_slug": "bd5-yarn",
+            "payload": {
+              "items": ["Input Splits", "Map Phase", "Shuffle and Sort", "Reduce Phase"]
+            },
+            "explanation": "الداتا بتتقسم Splits الأول، تتعالج في Map، تتفرز وتتجمع بالـ Key في الـ Shuffle، وبعدين Reduce يطلع الناتج",
+            "hint": "",
+            "ref": "",
+            "tags": []
+          },
+          {
+            "id": null,
+            "qtype": "flash",
+            "prompt": "Compare Authentication and Authorization with concrete examples:",
+            "topic_slug": "bd5-yarn",
+            "payload": {
+              "bullets": [
+                "Authentication: إثبات الهوية (إنت مين؟) زي تسجيل الدخول بباسورد أو بصمة",
+                "Authorization: فحص الصلاحيات (مسموح لك تعمل إيه؟) زي السماح بقراءة ملف ومنع حذفه",
+                "Dependency: الـ Authorization مستحيل يشتغل قبل ما الـ Authentication ينجح الأول"
+              ]
+            },
+            "explanation": "",
+            "hint": "",
+            "ref": "Lecture 1 - Slide 9",
+            "tags": []
+          }
+        ],
+        "error_codes": [],
+        "warning_codes": []
+      }
+    },
+    {
+      "id": "ans_line_mcq_and_multi_and_short_tf",
+      "description": "Supports Ans: B for MCQ, Ans: A, C for Multi-Select, and short-form Ans: True/False for TF.",
+      "input": "Which layer handles routing?\nA: Physical\nB: Data Link\nC: Network\nD: Transport\nAns: C\nExplain: Network layer performs IP routing.\n\nSelect ALL symmetric ciphers:\nA: AES\nB: RSA\nC: ChaCha20\nD: ECC\nAns: A, C\nExplain: AES and ChaCha20 are symmetric.\n\nSymmetric encryption uses a single shared secret key.\nAns: True\nExplain: Same key encrypts and decrypts.",
+      "expected": {
+        "source_format": "sdtf",
+        "valid": true,
+        "questions": [
+          {
+            "id": null,
+            "qtype": "mcq",
+            "prompt": "Which layer handles routing?",
+            "payload": {
+              "options": ["Physical", "Data Link", "Network", "Transport"],
+              "answer": 2,
+              "option_feedback": {}
+            },
+            "explanation": "Network layer performs IP routing."
+          },
+          {
+            "id": null,
+            "qtype": "multi",
+            "prompt": "Select ALL symmetric ciphers:",
+            "payload": {
+              "options": ["AES", "RSA", "ChaCha20", "ECC"],
+              "answers": [0, 2],
+              "option_feedback": {}
+            },
+            "explanation": "AES and ChaCha20 are symmetric."
+          },
+          {
+            "id": null,
+            "qtype": "tf",
+            "prompt": "Symmetric encryption uses a single shared secret key.",
+            "payload": {
+              "answer": true,
+              "option_feedback": {}
+            },
+            "explanation": "Same key encrypts and decrypts."
+          }
+        ],
+        "error_codes": [],
+        "warning_codes": []
+      }
+    },
+    {
+      "id": "tf_reversed_order_normalization",
+      "description": "When TF writes A: False and *B: True, normalizes payload answer=true and maps True feedback to A, False feedback to B.",
+      "input": "TLS encrypts HTTP traffic in transit.\nA: False\na: Wrong; TLS does encrypt HTTP traffic.\n*B: True\nb: Correct; HTTPS wraps HTTP inside TLS.",
+      "expected": {
+        "source_format": "sdtf",
+        "valid": true,
+        "questions": [
+          {
+            "id": null,
+            "qtype": "tf",
+            "prompt": "TLS encrypts HTTP traffic in transit.",
+            "payload": {
+              "answer": true,
+              "option_feedback": {
+                "A": "Correct; HTTPS wraps HTTP inside TLS.",
+                "B": "Wrong; TLS does encrypt HTTP traffic."
+              }
+            }
+          }
+        ],
+        "error_codes": [],
+        "warning_codes": []
+      }
+    },
+    {
+      "id": "prompt_starting_with_explain_prefix",
+      "description": "Real-world bdp flashcard whose prompt begins with 'Explain:' must parse as prompt, not metadata.",
+      "input": "[@id: bdp-61]\nExplain: narrow vs wide transformations (with examples).\n- Narrow: each output partition depends on one input partition (map, filter)\n- Wide: requires shuffle across partitions (groupBy, join)",
+      "expected": {
+        "source_format": "sdtf",
+        "valid": true,
+        "questions": [
+          {
+            "id": "bdp-61",
+            "qtype": "flash",
+            "prompt": "Explain: narrow vs wide transformations (with examples).",
+            "payload": {
+              "bullets": [
+                "Narrow: each output partition depends on one input partition (map, filter)",
+                "Wide: requires shuffle across partitions (groupBy, join)"
+              ]
+            }
+          }
+        ],
+        "error_codes": [],
+        "warning_codes": []
+      }
+    },
+    {
+      "id": "markdown_code_fence_and_crlf",
+      "description": "Strips outer ```sdtf fence and CRLF while preserving 1-based line numbers for diagnostics.",
+      "input": "```sdtf\r\nWhat does CIA stand for?\r\nA: Confidentiality, Integrity, Availability\r\nB: Control, Inspection, Audit\r\n```",
+      "expected": {
+        "source_format": "sdtf",
+        "valid": false,
+        "questions": [],
+        "errors": [
+          {
+            "code": "MISSING_ANSWER",
+            "line": 2
+          }
+        ],
+        "warning_codes": []
+      }
+    },
+    {
+      "id": "error_missing_answer",
+      "description": "Reports line-numbered MISSING_ANSWER when MCQ has no * marker and no Ans: line.",
+      "input": "Which protocol uses port 443?\nA: HTTP\nB: HTTPS\nC: FTP\nD: SSH",
+      "expected": {
+        "source_format": "sdtf",
+        "valid": false,
+        "questions": [],
+        "errors": [
+          {
+            "code": "MISSING_ANSWER",
+            "line": 1
+          }
+        ],
+        "warning_codes": []
+      }
+    },
+    {
+      "id": "error_orphan_option_feedback",
+      "description": "Reports line-numbered ORPHAN_OPTION_FEEDBACK when lowercase feedback letter has no matching uppercase option.",
+      "input": "Which tool aggregates security logs?\n*A: SIEM\na: Correct; aggregates and correlates logs.\nB: UPS\nb: Wrong; battery backup.\ne: This option does not exist!",
+      "expected": {
+        "source_format": "sdtf",
+        "valid": false,
+        "questions": [],
+        "errors": [
+          {
+            "code": "ORPHAN_OPTION_FEEDBACK",
+            "line": 6
+          }
+        ],
+        "warning_codes": []
+      }
+    },
+    {
+      "id": "error_duplicate_option_text",
+      "description": "Reports line-numbered DUPLICATE_OPTION when two options share identical normalized text.",
+      "input": "Which model enforces No Read Up?\n*A: Bell-LaPadula\nB: Biba\nC:   bell-lapadula \nD: Clark-Wilson",
+      "expected": {
+        "source_format": "sdtf",
+        "valid": false,
+        "questions": [],
+        "errors": [
+          {
+            "code": "DUPLICATE_OPTION",
+            "line": 4
+          }
+        ],
+        "warning_codes": []
+      }
+    },
+    {
+      "id": "error_answer_conflict_star_vs_ans",
+      "description": "Reports line-numbered ANSWER_CONFLICT when *A disagrees with Ans: B.",
+      "input": "Which cipher is asymmetric?\n*A: RSA\nB: AES\nC: DES\nD: RC4\nAns: B",
+      "expected": {
+        "source_format": "sdtf",
+        "valid": false,
+        "questions": [],
+        "errors": [
+          {
+            "code": "ANSWER_CONFLICT",
+            "line": 6
+          }
+        ],
+        "warning_codes": []
+      }
+    },
+    {
+      "id": "error_invalid_answer_letter",
+      "description": "Reports INVALID_ANSWER_LETTER when Ans: references an undeclared option letter.",
+      "input": "Which hash is 256-bit?\nA: MD5\nB: SHA-256\nAns: D",
+      "expected": {
+        "source_format": "sdtf",
+        "valid": false,
+        "questions": [],
+        "errors": [
+          {
+            "code": "INVALID_ANSWER_LETTER",
+            "line": 4
+          }
+        ],
+        "warning_codes": []
+      }
+    },
+    {
+      "id": "error_mixed_syntax_and_too_few_order_items",
+      "description": "Reports MIXED_QUESTION_SYNTAX and TOO_FEW_ORDER_ITEMS with exact line numbers.",
+      "input": "Mixed syntax question:\n*A: Option one\n1: Step one\n\nToo short order question:\n1: Only one step",
+      "expected": {
+        "source_format": "sdtf",
+        "valid": false,
+        "questions": [],
+        "errors": [
+          {
+            "code": "MIXED_QUESTION_SYNTAX",
+            "line": 3
+          },
+          {
+            "code": "TOO_FEW_ORDER_ITEMS",
+            "line": 5
+          }
+        ],
+        "warning_codes": []
+      }
+    },
+    {
+      "id": "warning_duplicate_question_norm_hash",
+      "description": "Detects duplicate questions in the same document via norm_hash (case and whitespace insensitive).",
+      "input": "What is the default HDFS block size in Hadoop 2.x?\n*A: 128 MB\nB: 64 MB\n\n  what is the   default hdfs block size in hadoop 2.x? \n*A: 128 MB\nB: 32 MB",
+      "expected": {
+        "source_format": "sdtf",
+        "valid": true,
+        "questions_count": 2,
+        "error_codes": [],
+        "warnings": [
+          {
+            "code": "DUPLICATE_QUESTION",
+            "line": 5
+          }
+        ]
+      }
+    },
+    {
+      "id": "warning_answer_length_bias",
+      "description": "Emits ANSWER_LENGTH_BIAS warning when correct MCQ option is disproportionately longer than distractors.",
+      "input": "What is the main purpose of Defense in Depth?\nA: Single firewall\n*B: Layering multiple independent administrative, technical, and physical controls so if one fails others still protect the asset\nC: Strong password\nD: Antivirus tool",
+      "expected": {
+        "source_format": "sdtf",
+        "valid": true,
+        "questions_count": 1,
+        "error_codes": [],
+        "warnings": [
+          {
+            "code": "ANSWER_LENGTH_BIAS",
+            "line": 3
+          }
+        ]
+      }
+    },
+    {
+      "id": "warning_duplicate_against_existing_db_hashes",
+      "description": "Flags duplicate against existing DB hashes unless [@id] matches the existing question ID.",
+      "existing_hashes": {
+        "q-existing-1": {
+          "qtype": "mcq",
+          "prompt": "Which daemon stores HDFS metadata?"
+        }
+      },
+      "input": "[@id: q-existing-1]\nWhich daemon stores HDFS metadata?\n*A: NameNode\nB: DataNode\n\nWhich daemon stores   HDFS metadata?\n*A: NameNode\nB: DataNode",
+      "expected": {
+        "source_format": "sdtf",
+        "valid": true,
+        "questions_count": 2,
+        "error_codes": [],
+        "warnings": [
+          {
+            "code": "DUPLICATE_QUESTION",
+            "line": 6
+          }
+        ]
+      }
+    }
+  ]
+}

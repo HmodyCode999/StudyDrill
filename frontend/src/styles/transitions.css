@@ -1,0 +1,313 @@
+/* GPU-Only Compositor Transitions & View Transitions API */
+
+@keyframes sd-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sd-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes sd-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes sd-drawer-in-start {
+  from {
+    opacity: 0;
+    transform: translateX(100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes sd-drawer-in-end {
+  from {
+    opacity: 0;
+    transform: translateX(-100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes sd-drawer-in-bottom {
+  from {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes sd-pulse-ring {
+  0% {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  70% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+
+.sd-anim-fade {
+  animation: sd-fade-in 180ms var(--ease-spring) both;
+}
+
+.sd-anim-dialog {
+  animation: sd-dialog-in 220ms var(--ease-spring) backwards;
+}
+
+.sd-anim-popover {
+  animation: sd-popover-in 180ms var(--ease-spring) both;
+}
+
+.sd-anim-drawer-start {
+  animation: sd-drawer-in-start 260ms var(--ease-spring) both;
+}
+
+.sd-anim-drawer-end {
+  animation: sd-drawer-in-end 260ms var(--ease-spring) both;
+}
+
+[dir='ltr'] .sd-anim-drawer-start {
+  animation: sd-drawer-in-end 260ms var(--ease-spring) both;
+}
+
+[dir='ltr'] .sd-anim-drawer-end {
+  animation: sd-drawer-in-start 260ms var(--ease-spring) both;
+}
+
+.sd-anim-drawer-bottom {
+  animation: sd-drawer-in-bottom 260ms var(--ease-spring) both;
+}
+
+@keyframes sd-boot-bar {
+  from {
+    transform: scaleX(0.06);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.sd-boot-bar {
+  transform-origin: right center;
+  animation: sd-boot-bar var(--sd-boot-duration, 3000ms) cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+[dir='ltr'] .sd-boot-bar {
+  transform-origin: left center;
+}
+
+.sd-pulse-ring {
+  animation: sd-pulse-ring 2.2s var(--ease-spring) infinite;
+}
+
+/* Tactile session answer & progress feedback micro-interactions (GPU-only) */
+@keyframes sd-correct-pop {
+  0% {
+    transform: scale(1);
+  }
+  38% {
+    transform: scale(1.018);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes sd-wrong-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-5px);
+  }
+  45% {
+    transform: translateX(5px);
+  }
+  70% {
+    transform: translateX(-3px);
+  }
+  88% {
+    transform: translateX(2px);
+  }
+}
+
+@keyframes sd-feedback-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes sd-float-up {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.88);
+  }
+  25% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.06);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-18px) scale(0.96);
+  }
+}
+
+@keyframes sd-streak-pop {
+  0% {
+    opacity: 0.4;
+    transform: scale(0.84);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.09);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.sd-anim-correct-pop {
+  animation: sd-correct-pop 340ms var(--ease-spring) both;
+}
+
+.sd-anim-wrong-shake {
+  animation: sd-wrong-shake 320ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+.sd-anim-feedback-in {
+  animation: sd-feedback-in 240ms var(--ease-spring) both;
+}
+
+.sd-anim-float-up {
+  animation: sd-float-up 850ms var(--ease-spring) forwards;
+}
+
+.sd-anim-streak-pop {
+  animation: sd-streak-pop 300ms var(--ease-spring) both;
+}
+
+/* Per-option explanation reveal & attention highlight right under the answered choice */
+@keyframes sd-option-fb-reveal {
+  0% {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes sd-option-fb-glow-correct {
+  0% {
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.42);
+  }
+  45% {
+    box-shadow: 0 0 0 5px rgba(16, 185, 129, 0.16);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
+  }
+}
+
+@keyframes sd-option-fb-glow-wrong {
+  0% {
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.42);
+  }
+  45% {
+    box-shadow: 0 0 0 5px rgba(239, 68, 68, 0.16);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0);
+  }
+}
+
+.sd-anim-option-fb-correct {
+  animation:
+    sd-option-fb-reveal 280ms var(--ease-spring) both,
+    sd-option-fb-glow-correct 780ms ease-out 100ms 1;
+}
+
+.sd-anim-option-fb-wrong {
+  animation:
+    sd-option-fb-reveal 280ms var(--ease-spring) both,
+    sd-option-fb-glow-wrong 780ms ease-out 100ms 1;
+}
+
+.sd-anim-option-fb-neutral {
+  animation: sd-option-fb-reveal 240ms var(--ease-spring) both;
+}
+
+/* Native View Transitions API */
+::view-transition-old(root) {
+  animation: 160ms var(--ease-spring) both sd-fade-out;
+}
+
+::view-transition-new(root) {
+  animation: 200ms var(--ease-spring) both sd-fade-in;
+}
+
+@keyframes sd-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none !important;
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "sdtf": {
+    "diag": {
+      "ANSWER_LENGTH_BIAS": "الاختيار الصحيح ({correctLen} حرف) أطول بشكل ملحوظ من المشتّتات (متوسط {avgDistractor} حرف)؛ يُفضّل موازنة أطوال الاختيارات.",
+      "INVALID_ANSWER_LETTER_EMPTY": "سطر Ans: فارغ ولا يحتوي على حرف إجابة.",
+      "INVALID_ANSWER_LETTER_TOKEN": "حرف إجابة غير صالح '{token}' في 'Ans: {ansRaw}'.",
+      "INVALID_ANSWER_LETTER_UNDECLARED": "حرف الإجابة '{token}' لا يطابق أي اختيار معلن.",
+      "MISSING_PROMPT": "كتلة السؤال تفتقد نص السؤال قبل الاختيارات أو الإجابة.",
+      "TOO_FEW_OPTIONS": "سؤال الاختيارات يجب أن يحتوي على اختيارين على الأقل.",
+      "ANSWER_CONFLICT": "تعارض إجابة: الاختيارات المعلّمة بنجمة [{starred}] لا تطابق 'Ans: {ansRaw}' ([{ansLetters}]).",
+      "ANSWER_CONFLICT_TF": "سؤال صح/غلط لا يمكن أن يملك أكثر من إجابة صحيحة.",
+      "MISSING_ANSWER": "لم تُحدد الإجابة الصحيحة: ضع '*' قبل الاختيار الصحيح أو أضف سطر 'Ans:'.",
+      "MISSING_ANSWER_SHORT": "سطر 'Ans:' لسؤال الإجابة القصيرة يجب أن يحتوي إجابة مقبولة واحدة على الأقل.",
+      "NON_CONTIGUOUS_OPTION_LETTERS": "حروف الاختيارات [{letters}] غير متسلسلة بدءاً من A.",
+      "TOO_FEW_ORDER_ITEMS": "سؤال الترتيب يتطلب خطوتين مرقمتين على الأقل (1:, 2:, ...).",
+      "NON_SEQUENTIAL_ORDER_NUMBERS": "أرقام خطوات الترتيب [{numbers}] غير متسلسلة بدءاً من 1.",
+      "UNRECOGNIZED_QUESTION_BLOCK": "نص السؤال لا يحتوي على اختيارات أو 'Ans:' أو خطوات ترتيب أو نقاط بطاقة.",
+      "DUPLICATE_QUESTION_IN_DOC": "تم اكتشاف سؤال مكرر داخل النص (يطابق السؤال في سطر {firstLine}).",
+      "DUPLICATE_QUESTION_EXISTING": "السؤال موجود مسبقاً في قاعدة البيانات ({refLabel}).",
+      "INVALID_ID_TAG": "وسم [@id:] فارغ أو غير صالح.",
+      "ORPHAN_PRIMER_DIRECTIVE": "ظهر '{directive}' قبل أي ترويسة '### Topic:'.",
+      "MIXED_QUESTION_SYNTAX": "لا يمكن خلط '{token}' مع صيغة '{bodyKind}' في نفس السؤال.",
+      "DUPLICATE_OPTION_LETTER": "حرف الاختيار '{letter}:' مكرر داخل نفس السؤال.",
+      "DUPLICATE_OPTION": "نص الاختيار '{optionText}' مكرر (سبق تعريفه في سطر {firstLine}).",
+      "ORPHAN_OPTION_FEEDBACK": "الرد '{rawLetter}:' لا يملك اختياراً كبيراً مقابلاً '{letter}:'.",
+      "DUPLICATE_OPTION_FEEDBACK": "رد مكرر للاختيار '{letter}:'؛ سيتم اعتماد الأحدث.",
+      "UNEXPECTED_LINE": "سطر غير متوقع داخل كتلة السؤال: '{lineText}'"
+    }
+  }
+}

@@ -1,0 +1,116 @@
+/*
+ * StudyDrill — Emerald Slate tokens (HSL triplets, consumed as hsl(var(--x)))
+ * dark = default · light · paper (long-reading)
+ * All foreground/background pairs verified WCAG: text >= 4.5:1 · control/progress borders >= 3:1
+ */
+
+/* Shared non-color tokens */
+:root {
+  --text-display: clamp(1.75rem, 1.35rem + 1.4vw, 2.5rem);
+  --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-snappy: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --z-sticky: 20;
+  --z-sidebar: 30;
+  --z-popover: 40;
+  --z-modal: 50;
+  --z-toast: 60;
+
+  /* Deprecated (bezel/specular) — preserved as transparent/none for backward compatibility */
+  --specular-top: transparent;
+  --bezel-outer-bg: transparent;
+  --bezel-outer-ring: transparent;
+  --bezel-inner-shadow: none;
+  --shadow-card: none;
+}
+
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --canvas: 165 14% 6.5%;
+  --surface-subtle: 165 13% 9%;
+  --surface-card: 165 12% 11.5%;
+  --surface-float: 165 11% 15%;
+
+  --hairline: 165 8% 19%; /* Decorative dividers and surface borders */
+  --control: 165 8% 46%; /* Interactive control borders — >= 3:1 across all surfaces */
+  --track: 165 10% 19%; /* Progress bar tracks */
+
+  --accent: 158 62% 46%;
+  --accent-foreground: 165 45% 6%;
+
+  --ink: 150 14% 94%;
+  --ink-secondary: 160 9% 74%;
+  --ink-muted: 160 7% 62%;
+
+  --success: 152 55% 54%;
+  --warning: 40 88% 58%;
+  --danger: 6 82% 70%;
+
+  --scrollbar-track: 165 14% 7.5%;
+  --scrollbar-thumb: 165 10% 28%;
+  --scrollbar-thumb-hover: 158 35% 42%;
+
+  --shadow-float: 0 18px 44px -12px rgb(0 0 0 / 0.6);
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+
+  --canvas: 150 14% 97%;
+  --surface-subtle: 150 12% 93%;
+  --surface-card: 0 0% 100%;
+  --surface-float: 0 0% 100%;
+
+  --hairline: 160 10% 86%;
+  --control: 160 8% 45%;
+  --track: 160 10% 88%;
+
+  --accent: 162 85% 24%;
+  --accent-foreground: 0 0% 100%;
+
+  --ink: 165 28% 9%;
+  --ink-secondary: 160 10% 30%;
+  --ink-muted: 160 8% 40%;
+
+  --success: 150 75% 24%;
+  --warning: 30 95% 28%;
+  --danger: 4 75% 40%;
+
+  --scrollbar-track: 150 12% 94%;
+  --scrollbar-thumb: 160 10% 76%;
+  --scrollbar-thumb-hover: 162 35% 48%;
+
+  --shadow-float: 0 16px 40px -14px rgb(20 40 34 / 0.22);
+}
+
+[data-theme='paper'] {
+  color-scheme: light;
+
+  --canvas: 48 14% 90%;
+  --surface-subtle: 48 13% 86%;
+  --surface-card: 48 25% 95%;
+  --surface-float: 48 30% 97%;
+
+  --hairline: 45 10% 78%;
+  --control: 45 8% 40%;
+  --track: 45 10% 82%;
+
+  --accent: 165 80% 21%;
+  --accent-foreground: 48 30% 97%;
+
+  --ink: 40 20% 11%;
+  --ink-secondary: 40 10% 28%;
+  --ink-muted: 40 8% 36%;
+
+  --success: 150 70% 22%;
+  --warning: 28 90% 26%;
+  --danger: 4 70% 37%;
+
+  --scrollbar-track: 48 14% 88%;
+  --scrollbar-thumb: 45 12% 70%;
+  --scrollbar-thumb-hover: 165 35% 42%;
+
+  --shadow-float: 0 16px 40px -14px rgb(60 50 30 / 0.25);
+}
