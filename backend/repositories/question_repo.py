@@ -142,41 +142,53 @@ class QuestionRepository:
     ) -> list[dict[str, Any]]:
         clauses: list[str] = []
         params: list[Any] = []
+        clean_status = _validate_status(status) if status is not None else None
 
         if subject_id is not None:
-            clauses.append("subject_id = ?")
+            clauses.append("q.subject_id = ?")
             params.append(subject_id)
         if chapter_id is not None:
-            clauses.append("chapter_id = ?")
+            clauses.append("q.chapter_id = ?")
             params.append(chapter_id)
         if topic_id is not None:
-            clauses.append("topic_id = ?")
+            clauses.append("q.topic_id = ?")
             params.append(topic_id)
         if qtype is not None:
-            clauses.append("qtype = ?")
+            clauses.append("q.qtype = ?")
             params.append(_validate_qtype(qtype))
         if source is not None:
-            clauses.append("source = ?")
+            clauses.append("q.source = ?")
             params.append(source)
-        if status is not None:
-            clauses.append("status = ?")
-            params.append(_validate_status(status))
+        if clean_status is not None:
+            clauses.append("q.status = ?")
+            params.append(clean_status)
+            if clean_status == "active":
+                clauses.append("s.status = 'active'")
+                clauses.append("c.status = 'active'")
+                clauses.append("(t.id IS NULL OR t.status = 'active')")
         if starred_only:
-            clauses.append("is_starred = 1")
+            clauses.append("q.is_starred = 1")
         if flagged_only:
-            clauses.append("is_flagged = 1")
+            clauses.append("q.is_flagged = 1")
         if tag:
-            clauses.append("tags_json LIKE ?")
+            clauses.append("q.tags_json LIKE ?")
             params.append(f'%"{tag}"%')
         if search_query and search_query.strip():
             like_term = f"%{search_query.strip()}%"
             clauses.append(
-                "(prompt LIKE ? OR explanation LIKE ? OR ref LIKE ? OR payload_json LIKE ?)"
+                "(q.prompt LIKE ? OR q.explanation LIKE ? OR q.ref LIKE ? OR q.payload_json LIKE ?)"
             )
             params.extend([like_term, like_term, like_term, like_term])
 
+        join_sql = (
+            "JOIN subjects s ON s.id = q.subject_id "
+            "JOIN chapters c ON c.id = q.chapter_id "
+            "LEFT JOIN topics t ON t.id = q.topic_id "
+            if clean_status == "active"
+            else ""
+        )
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-        sql = f"SELECT * FROM questions {where_sql} ORDER BY sort_order ASC, id ASC"
+        sql = f"SELECT q.* FROM questions q {join_sql}{where_sql} ORDER BY q.sort_order ASC, q.id ASC"
         if limit is not None:
             sql += " LIMIT ? OFFSET ?"
             params.extend([int(limit), max(0, int(offset))])
@@ -195,20 +207,32 @@ class QuestionRepository:
     ) -> int:
         clauses: list[str] = []
         params: list[Any] = []
+        clean_status = _validate_status(status) if status is not None else None
         if subject_id is not None:
-            clauses.append("subject_id = ?")
+            clauses.append("q.subject_id = ?")
             params.append(subject_id)
         if chapter_id is not None:
-            clauses.append("chapter_id = ?")
+            clauses.append("q.chapter_id = ?")
             params.append(chapter_id)
         if topic_id is not None:
-            clauses.append("topic_id = ?")
+            clauses.append("q.topic_id = ?")
             params.append(topic_id)
-        if status is not None:
-            clauses.append("status = ?")
-            params.append(_validate_status(status))
+        if clean_status is not None:
+            clauses.append("q.status = ?")
+            params.append(clean_status)
+            if clean_status == "active":
+                clauses.append("s.status = 'active'")
+                clauses.append("c.status = 'active'")
+                clauses.append("(t.id IS NULL OR t.status = 'active')")
+        join_sql = (
+            "JOIN subjects s ON s.id = q.subject_id "
+            "JOIN chapters c ON c.id = q.chapter_id "
+            "LEFT JOIN topics t ON t.id = q.topic_id "
+            if clean_status == "active"
+            else ""
+        )
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-        return int(self._db.scalar(f"SELECT COUNT(*) FROM questions {where_sql};", params, default=0))
+        return int(self._db.scalar(f"SELECT COUNT(*) FROM questions q {join_sql}{where_sql};", params, default=0))
 
     def create_question(
         self,

@@ -6,7 +6,9 @@ overhead), embeds the multi-DPI icon and Windows version metadata, generates a
 portable release ZIP + SHA256SUMS.txt, and optionally runs a live --smoke-test.
 
 Usage:
-    python scripts/build_release.py                       # Tuned PyInstaller --onedir (default)
+    python scripts/build_release.py                       # Single standalone StudyDrill.exe (default)
+    python scripts/build_release.py --mode onedir         # Folder + _internal libraries
+    python scripts/build_release.py --mode all            # Build both onedir and onefile
     python scripts/build_release.py --engine nuitka       # Nuitka C++ --standalone build
     python scripts/build_release.py --smoke-test          # Build + verify compiled .exe end-to-end
     python scripts/build_release.py --skip-frontend       # Reuse existing frontend/dist
@@ -133,7 +135,7 @@ VSVersionInfo(
         '040904B0',
         [
           StringStruct('CompanyName', 'Hmody Code'),
-          StringStruct('FileDescription', '{APP_NAME} — Local-First Desktop Study Workstation'),
+          StringStruct('FileDescription', '{APP_NAME}'),
           StringStruct('FileVersion', '{APP_VERSION}'),
           StringStruct('InternalName', '{APP_NAME}'),
           StringStruct('LegalCopyright', 'Copyright (c) 2026 Hmody Code (MIT License)'),
@@ -163,11 +165,12 @@ def build_frontend() -> None:
         raise FileNotFoundError(f"Frontend build did not produce {dist_index}")
 
 
-def build_with_pyinstaller() -> Path:
-    """Build a tuned, fast-startup PyInstaller --onedir bundle (no %TEMP% extraction)."""
+def build_with_pyinstaller(*, onefile: bool = False) -> Path:
+    """Build a tuned PyInstaller bundle (--onedir or --onefile)."""
+    mode_tag = "onefile" if onefile else "onedir"
     version_file = write_pyinstaller_version_file(BUILD_WORK_DIR / "version_info.txt")
-    dist_parent = BUILD_WORK_DIR / "pyinstaller_dist"
-    work_dir = BUILD_WORK_DIR / "pyinstaller_work"
+    dist_parent = BUILD_WORK_DIR / f"pyinstaller_dist_{mode_tag}"
+    work_dir = BUILD_WORK_DIR / f"pyinstaller_work_{mode_tag}"
 
     if dist_parent.exists():
         shutil.rmtree(dist_parent)
@@ -180,7 +183,7 @@ def build_with_pyinstaller() -> Path:
         "PyInstaller",
         "--noconfirm",
         "--clean",
-        "--onedir",
+        "--onefile" if onefile else "--onedir",
         "--noconsole",
         "--name",
         APP_NAME,
@@ -220,6 +223,12 @@ def build_with_pyinstaller() -> Path:
     cmd.append(str(ROOT_DIR / "app.py"))
     _run(cmd)
 
+    if onefile:
+        exe_path = dist_parent / f"{APP_NAME}.exe"
+        if not exe_path.is_file():
+            raise FileNotFoundError(f"Expected compiled executable not found at {exe_path}")
+        return exe_path
+
     out_dir = dist_parent / APP_NAME
     exe_path = out_dir / f"{APP_NAME}.exe"
     if not exe_path.is_file():
@@ -247,7 +256,7 @@ def build_with_nuitka() -> Path:
         f"--product-name={APP_NAME}",
         f"--file-version={APP_VERSION}.0",
         f"--product-version={APP_VERSION}.0",
-        f"--file-description={APP_NAME} Local-First Desktop Study Workstation",
+        f"--file-description={APP_NAME}",
         "--copyright=Copyright (c) 2026 Hmody Code (MIT License)",
         "--include-package=backend",
         "--include-package=webview",
@@ -277,8 +286,8 @@ def build_with_nuitka() -> Path:
     return out_dir
 
 
-def stage_release_artifacts(bundle_dir: Path) -> tuple[Path, Path, Path]:
-    """Copy bundle to release/StudyDrill, pack portable ZIP, and compute SHA256SUMS.txt."""
+def stage_onedir_artifacts(bundle_dir: Path) -> tuple[Path, Path]:
+    """Copy onedir bundle to release/StudyDrill and pack portable ZIP."""
     RELEASE_DIR.mkdir(parents=True, exist_ok=True)
     staged_dir = RELEASE_DIR / APP_NAME
     if staged_dir.exists():
@@ -296,11 +305,26 @@ def stage_release_artifacts(bundle_dir: Path) -> tuple[Path, Path, Path]:
                 arcname = Path(APP_NAME) / file_path.relative_to(staged_dir)
                 zf.write(file_path, arcname.as_posix())
 
-    digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()
-    checksum_path = RELEASE_DIR / "SHA256SUMS.txt"
-    checksum_path.write_text(f"{digest}  {zip_name}\n", encoding="utf-8")
+    return staged_dir / f"{APP_NAME}.exe", zip_path
 
-    return staged_dir, zip_path, checksum_path
+
+def stage_onefile_artifact(exe_source: Path) -> Path:
+    """Copy standalone onefile executable to release/StudyDrill.exe."""
+    RELEASE_DIR.mkdir(parents=True, exist_ok=True)
+    staged_exe = RELEASE_DIR / f"{APP_NAME}.exe"
+    shutil.copy2(exe_source, staged_exe)
+    return staged_exe
+
+
+def write_checksums(artifacts: list[Path]) -> Path:
+    """Compute SHA256SUMS.txt for all staged release artifacts."""
+    lines = [
+        f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}"
+        for path in artifacts
+    ]
+    checksum_path = RELEASE_DIR / "SHA256SUMS.txt"
+    checksum_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return checksum_path
 
 
 def run_exe_smoke_test(exe_path: Path, *, gui: bool = False) -> None:
@@ -342,7 +366,16 @@ def parse_args() -> argparse.Namespace:
         "--engine",
         choices=("pyinstaller", "nuitka"),
         default="pyinstaller",
-        help="Packaging backend: tuned PyInstaller --onedir (default) or Nuitka --standalone.",
+        help="Packaging backend: tuned PyInstaller (default) or Nuitka --standalone.",
+    )
+    parser.add_argument(
+        "--mode",
+        choices=("onedir", "onefile", "all"),
+        default="onefile",
+        help=(
+            "PyInstaller bundle mode: 'onefile' (default single standalone .exe), "
+            "'onedir' (folder + _internal), or 'all' (build both)."
+        ),
     )
     parser.add_argument(
         "--skip-frontend",
@@ -364,26 +397,59 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
-    print(f"=== {APP_NAME} v{APP_VERSION} Windows Release Builder (engine={args.engine}) ===")
+    if args.engine == "nuitka" and args.mode != "onedir":
+        raise SystemExit("--mode onefile/all is only supported with --engine pyinstaller.")
+
+    print(
+        f"=== {APP_NAME} v{APP_VERSION} Windows Release Builder "
+        f"(engine={args.engine}, mode={args.mode}) ==="
+    )
 
     if not args.skip_frontend:
         build_frontend()
     elif not (FRONTEND_DIST / "index.html").is_file():
         raise FileNotFoundError("frontend/dist/index.html missing; run without --skip-frontend.")
 
-    bundle_dir = build_with_nuitka() if args.engine == "nuitka" else build_with_pyinstaller()
-    staged_dir, zip_path, checksum_path = stage_release_artifacts(bundle_dir)
-    exe_path = staged_dir / f"{APP_NAME}.exe"
+    checksum_targets: list[Path] = []
+    built_exes: list[Path] = []
 
-    if args.smoke_test:
-        run_exe_smoke_test(exe_path, gui=False)
-    if args.gui_smoke_test:
-        run_exe_smoke_test(exe_path, gui=True)
+    if args.engine == "nuitka":
+        bundle_dir = build_with_nuitka()
+        exe_path, zip_path = stage_onedir_artifacts(bundle_dir)
+        built_exes.append(exe_path)
+        checksum_targets.append(zip_path)
+    else:
+        if args.mode in ("onedir", "all"):
+            bundle_dir = build_with_pyinstaller(onefile=False)
+            exe_path, zip_path = stage_onedir_artifacts(bundle_dir)
+            built_exes.append(exe_path)
+            checksum_targets.append(zip_path)
+        if args.mode in ("onefile", "all"):
+            if args.mode == "onefile":
+                stale_onedir = RELEASE_DIR / APP_NAME
+                if stale_onedir.exists():
+                    shutil.rmtree(stale_onedir)
+            onefile_src = build_with_pyinstaller(onefile=True)
+            onefile_exe = stage_onefile_artifact(onefile_src)
+            built_exes.append(onefile_exe)
+            checksum_targets.append(onefile_exe)
 
-    zip_mb = zip_path.stat().st_size / (1024 * 1024)
+    checksum_path = write_checksums(checksum_targets)
+
+    for exe_path in built_exes:
+        if args.smoke_test:
+            run_exe_smoke_test(exe_path, gui=False)
+        if args.gui_smoke_test:
+            run_exe_smoke_test(exe_path, gui=True)
+
     print("\n=== Release Build Complete ===")
-    print(f"Executable : {exe_path}")
-    print(f"Archive    : {zip_path} ({zip_mb:.2f} MB)")
+    for exe_path in built_exes:
+        exe_mb = exe_path.stat().st_size / (1024 * 1024)
+        print(f"Executable : {exe_path} ({exe_mb:.2f} MB)")
+    for target in checksum_targets:
+        if target.suffix == ".zip":
+            zip_mb = target.stat().st_size / (1024 * 1024)
+            print(f"Archive    : {target} ({zip_mb:.2f} MB)")
     print(f"Checksums  : {checksum_path}")
     return 0
 

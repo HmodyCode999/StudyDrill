@@ -138,26 +138,38 @@ class GlossaryRepository:
     ) -> list[dict[str, Any]]:
         clauses: list[str] = []
         params: list[Any] = []
+        clean_status = _validate_status(status) if status is not None else None
         if subject_id is not None:
-            clauses.append("subject_id = ?")
+            clauses.append("g.subject_id = ?")
             params.append(subject_id)
         if chapter_id is not None:
-            clauses.append("chapter_id = ?")
+            clauses.append("g.chapter_id = ?")
             params.append(chapter_id)
         if topic_id is not None:
-            clauses.append("topic_id = ?")
+            clauses.append("g.topic_id = ?")
             params.append(topic_id)
-        if status is not None:
-            clauses.append("status = ?")
-            params.append(_validate_status(status))
+        if clean_status is not None:
+            clauses.append("g.status = ?")
+            params.append(clean_status)
+            if clean_status == "active":
+                clauses.append("s.status = 'active'")
+                clauses.append("c.status = 'active'")
+                clauses.append("(t.id IS NULL OR t.status = 'active')")
         if search_query and search_query.strip():
             q = f"%{search_query.strip()}%"
-            clauses.append("(term LIKE ? OR ar LIKE ? OR definition LIKE ?)")
+            clauses.append("(g.term LIKE ? OR g.ar LIKE ? OR g.definition LIKE ?)")
             params.extend([q, q, q])
 
+        join_sql = (
+            "JOIN subjects s ON s.id = g.subject_id "
+            "JOIN chapters c ON c.id = g.chapter_id "
+            "LEFT JOIN topics t ON t.id = g.topic_id "
+            if clean_status == "active"
+            else ""
+        )
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         rows = self._db.fetchall(
-            f"SELECT * FROM glossary_terms {where_sql} ORDER BY sort_order ASC, term COLLATE NOCASE ASC;",
+            f"SELECT g.* FROM glossary_terms g {join_sql}{where_sql} ORDER BY g.sort_order ASC, g.term COLLATE NOCASE ASC;",
             params,
         )
         return [_row_to_glossary_term(r) for r in rows]

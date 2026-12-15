@@ -44,6 +44,8 @@
     "launchTopicError": "Could not start topic drill",
     "reorderTopicsSuccess": "Saved new topic order",
     "reorderTopicsError": "Could not save topic order",
+    "trashedTopic": "Moved topic \"{name}\" to Trash",
+    "restoredTopic": "Restored topic \"{name}\"",
     "topicCard": {
       "dragAria": "Drag to reorder topic {title}",
       "hidePrimer": "Hide primer details",
@@ -51,6 +53,7 @@
       "masteryLine": "Mastered {mastered} · Learning {learning} · Weak {weak}",
       "primerBtn": "Primer",
       "editSource": "Edit source (SDTF)",
+      "trashTopic": "Move to Trash",
       "masteredCount": "{count} mastered",
       "notStarted": "Not started yet",
       "reorderHint": "Drag the handle to reorder",

@@ -196,7 +196,12 @@ class ProgressRepository:
         topic_id: str | None = None,
     ) -> dict[str, int]:
         """Return ``{total, mastered, learning, weak, new}`` counts for active questions in scope."""
-        clauses = ["q.status = 'active'"]
+        clauses = [
+            "q.status = 'active'",
+            "s.status = 'active'",
+            "c.status = 'active'",
+            "(t.id IS NULL OR t.status = 'active')",
+        ]
         params: list[Any] = []
         if subject_id is not None:
             clauses.append("q.subject_id = ?")
@@ -212,6 +217,9 @@ class ProgressRepository:
             f"""
             SELECT p.attempts, p.correct, p.wrong, p.streak
             FROM questions q
+            JOIN subjects s ON s.id = q.subject_id
+            JOIN chapters c ON c.id = q.chapter_id
+            LEFT JOIN topics t ON t.id = q.topic_id
             LEFT JOIN question_progress p ON p.question_id = q.id
             WHERE {' AND '.join(clauses)};
             """,

@@ -6,7 +6,7 @@
 - **Creator:** Hmody Code (`https://hmody.pages.dev/`)
 - **Open-Source Repository:** `https://github.com/HmodyCode999/StudyDrill`
 - **Official Releases / Downloads:** `https://github.com/HmodyCode999/StudyDrill/releases`
-- **Architecture:** Local-first desktop study workstation (PyWebView + SQLite WAL + React/TypeScript). Runs 100% offline with all progress, questions, study guides, and backups stored locally on the user's machine.
+- **Architecture:** Local desktop study workstation (PyWebView + SQLite WAL + React/TypeScript). Runs 100% offline with all progress, questions, study guides, and backups stored locally on the user's machine.
 
 ## What StudyDrill Is (2-Line Overview)
 StudyDrill turns your lecture PDFs, slides, and notes into interactive practice questions (MCQ, Multi-Select, True/False, Short Answer, Ordering, Flashcards) and organized chapter study guides—100% offline on your PC. It tracks your mastery on every single question so weak spots return automatically before exams.

@@ -35,6 +35,7 @@ import {
   IconPlus,
   IconSliders,
   IconTarget,
+  IconTrash,
   MasteryBar,
   PopoverClose,
   PopoverContent,
@@ -76,6 +77,7 @@ export interface ChapterDrillTabProps {
   onLaunchTopicDrill: (topic: TopicWithDetails) => void;
   onEditTopicSdtf: (topicId: string) => void;
   onAddContent: (topicId?: string) => void;
+  onTrashTopic: (topic: TopicWithDetails) => void;
   onTopicDragEnd: (event: DragEndEvent) => void;
 }
 
@@ -96,6 +98,7 @@ export function ChapterDrillTab({
   onLaunchTopicDrill,
   onEditTopicSdtf,
   onAddContent,
+  onTrashTopic,
   onTopicDragEnd,
 }: ChapterDrillTabProps) {
   const { t } = useI18n();
@@ -284,6 +287,7 @@ export function ChapterDrillTab({
                     onDrill={() => onLaunchTopicDrill(topic)}
                     onEditSdtf={() => onEditTopicSdtf(topic.id)}
                     onAddContent={() => onAddContent(topic.id)}
+                    onTrash={() => onTrashTopic(topic)}
                   />
                 ))}
               </ul>
@@ -418,6 +422,7 @@ interface SortableTopicRowProps {
   onDrill: () => void;
   onEditSdtf: () => void;
   onAddContent: () => void;
+  onTrash: () => void;
 }
 
 function SortableTopicRow({
@@ -427,6 +432,7 @@ function SortableTopicRow({
   onDrill,
   onEditSdtf,
   onAddContent,
+  onTrash,
 }: SortableTopicRowProps) {
   const { t } = useI18n();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
@@ -545,6 +551,17 @@ function SortableTopicRow({
                 <button type="button" className={MENU_ITEM_CLASS} onClick={onAddContent}>
                   <IconPlus size={17} className="text-ink-muted" />
                   {t('chapter.addContent')}
+                </button>
+              </PopoverClose>
+              <div className="my-1 h-px bg-hairline" />
+              <PopoverClose asChild>
+                <button
+                  type="button"
+                  onClick={onTrash}
+                  className="flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-[10px] px-2.5 text-start text-sm text-danger transition-colors hover:bg-danger/10 focus-visible:outline-2 focus-visible:outline-accent"
+                >
+                  <IconTrash size={17} />
+                  {t('chapter.topicCard.trashTopic')}
                 </button>
               </PopoverClose>
             </PopoverContent>

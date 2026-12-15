@@ -9,7 +9,7 @@
 # Part A — StudyDrill v3.0 Application & User Guide
 
 ## A.1 What StudyDrill Is & How Data Is Stored
-- **Local-First Desktop Study App:** StudyDrill runs natively on the user's computer (PyWebView desktop window + local SQLite WAL database). Zero cloud account or internet connection is required during study.
+- **Local Desktop Study App:** StudyDrill runs natively on the user's computer (PyWebView desktop window + local SQLite WAL database). Zero cloud account or internet connection is required during study.
 - **Content Hierarchy:**
   1. **Subject** (e.g., Information Security `IT304`, Introduction to Big Data `IS303`)
   2. **Chapter** (e.g., Chapter 1, Chapter 4, Practical Labs)

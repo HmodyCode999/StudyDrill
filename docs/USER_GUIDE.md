@@ -6,7 +6,7 @@
 
 ## 1. Welcome & Core Study Workflow
 
-**StudyDrill** is a 100% offline, local-first desktop study workstation. Everything—subjects, chapters, lecture study guides, question banks, mastery history, mock exam results, and safety snapshots—stays on your computer in a fast SQLite WAL database with zero accounts, subscriptions, or cloud lock-in.
+**StudyDrill** is a 100% offline, local desktop study workstation. Everything—subjects, chapters, lecture study guides, question banks, mastery history, mock exam results, and safety snapshots—stays on your computer in a fast SQLite WAL database with zero accounts, subscriptions, or cloud lock-in.
 
 ### The Fastest 3-Step Workflow (From Lecture PDF to Mastery)
 

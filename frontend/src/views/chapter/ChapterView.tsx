@@ -45,6 +45,8 @@ export function ChapterView({ chapterId, initialTopicId = null }: ChapterViewPro
   const activeChapterDetail = useCatalogStore((s) => s.activeChapterDetail);
   const loadChapterDetail = useCatalogStore((s) => s.loadChapterDetail);
   const reorderTopics = useCatalogStore((s) => s.reorderTopics);
+  const trashEntity = useCatalogStore((s) => s.trashEntity);
+  const restoreEntity = useCatalogStore((s) => s.restoreEntity);
 
   const activeDrillSession = useSessionStore((s) => s.activeDrillSession);
   const launchDrill = useDrillLauncher();
@@ -205,6 +207,33 @@ export function ChapterView({ chapterId, initialTopicId = null }: ChapterViewPro
     }
   };
 
+  const handleTrashTopic = async (topic: TopicWithDetails) => {
+    const ok = await trashEntity('topic', topic.id);
+    if (ok) {
+      await loadChapterDetail(chapter.id);
+      pushToast(
+        {
+          tone: 'warning',
+          title: t('chapter.trashedTopic', { name: topic.title }),
+          action: {
+            label: t('common.undo'),
+            onClick: async () => {
+              const restored = await restoreEntity('topic', topic.id);
+              if (restored) {
+                await loadChapterDetail(chapter.id);
+                pushToast({
+                  tone: 'success',
+                  title: t('chapter.restoredTopic', { name: topic.title }),
+                });
+              }
+            },
+          },
+        },
+        7000
+      );
+    }
+  };
+
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
       {/* Chapter Header */}
@@ -324,6 +353,7 @@ export function ChapterView({ chapterId, initialTopicId = null }: ChapterViewPro
               topicId: topicId ?? null,
             })
           }
+          onTrashTopic={(topic) => void handleTrashTopic(topic)}
           onTopicDragEnd={(event) => void handleTopicDragEnd(event)}
         />
       ) : null}

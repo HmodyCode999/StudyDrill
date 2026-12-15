@@ -1126,4 +1126,28 @@ Big Data هي استخدام طرق وتقنيات غير تقليدية علش�
     fireEvent.click(whyWrongBtns[0]!);
     expect(await screen.findByText(/مسؤول عن شجرة ملفات/)).toBeInTheDocument();
   });
+
+  it('ChapterView exposes Move to Trash in topic menu and trashes topic on click', async () => {
+    const mockBridge = createPart5Bridge();
+    mockBridge.trash_entity = vi.fn(async () => ({
+      ok: true as const,
+      data: { entity_type: 'topic', entity: {} },
+      error: null,
+    }));
+    bridgeClient.setTransport(mockBridge);
+    hydrateStores();
+
+    render(<ChapterView chapterId="bd5" />);
+
+    const moreBtns = await screen.findAllByRole('button', { name: /خيارات أكثر|المزيد/ });
+    expect(moreBtns.length).toBeGreaterThanOrEqual(1);
+    fireEvent.click(moreBtns[0]!);
+
+    const trashBtn = await screen.findByRole('button', { name: 'نقل إلى المحذوفات' });
+    fireEvent.click(trashBtn);
+
+    await waitFor(() => {
+      expect(mockBridge.trash_entity).toHaveBeenCalledWith('topic', 'bd5:yarn');
+    });
+  });
 });

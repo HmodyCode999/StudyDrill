@@ -375,3 +375,108 @@ def test_bridge_api_full_contract_and_error_envelopes(
 
     conflict = api.create_subject({"id": "bigdata", "name": "Duplicate ID"})
     assert conflict["ok"] is False and conflict["error"]["code"] == "CONFLICT"
+
+
+def test_trashed_parent_excludes_child_counts_and_restore_skips_duplicates(seeded_db: DatabaseManager) -> None:
+    """Trashing a chapter/topic drops its questions from active counts; restoring skips duplicates."""
+    api = BridgeAPI(seeded_db)
+
+    # 1. Baseline subject & chapter question counts
+    sub_before = next(s for s in api.list_subjects()["data"] if s["id"] == "bigdata")
+    bd1_detail_before = api.get_chapter("bd1")["data"]
+    bd1_total = bd1_detail_before["mastery"]["total"]
+    assert bd1_total > 0
+
+    # Trash chapter bd1 -> subject's active question_count & active questions must drop immediately
+    assert api.trash_entity("chapter", "bd1")["ok"] is True
+    sub_after_trash = next(s for s in api.list_subjects()["data"] if s["id"] == "bigdata")
+    assert sub_after_trash["question_count"] == sub_before["question_count"] - bd1_total
+    assert sub_after_trash["mastery"]["total"] == sub_before["mastery"]["total"] - bd1_total
+    active_bd1_qs = api.list_questions({"chapter_id": "bd1", "status": "active"})["data"]
+    assert active_bd1_qs == []
+
+    # Restore bd1 -> counts return
+    assert api.restore_entity("chapter", "bd1")["ok"] is True
+    sub_after_restore = next(s for s in api.list_subjects()["data"] if s["id"] == "bigdata")
+    assert sub_after_restore["question_count"] == sub_before["question_count"]
+
+    # 2. Trash a topic inside bd1 -> chapter's mastery.total drops immediately
+    first_topic = bd1_detail_before["topics"][0]
+    topic_total = first_topic["mastery"]["total"]
+    assert topic_total > 0
+    assert api.trash_entity("topic", first_topic["id"])["ok"] is True
+    bd1_after_topic_trash = api.get_chapter("bd1")["data"]
+    assert bd1_after_topic_trash["mastery"]["total"] == bd1_total - topic_total
+    assert api.restore_entity("topic", first_topic["id"])["ok"] is True
+
+    # 3. Duplicate-safe restore for a question: trash q1, re-create identical question, restore q1 -> kept unchanged
+    q_list = api.list_questions({"chapter_id": "bd1", "status": "active"})["data"]
+    orig_q = q_list[0]
+    assert api.trash_entity("question", orig_q["id"])["ok"] is True
+
+    dup_q = api.create_question(
+        {
+            "subject_id": "bigdata",
+            "chapter_id": "bd1",
+            "topic_id": orig_q["topic_id"],
+            "qtype": orig_q["qtype"],
+            "prompt": orig_q["prompt"],
+            "payload": orig_q["payload"],
+            "explanation": "Keep this existing explanation",
+        }
+    )["data"]
+
+    res_q = api.restore_entity("question", orig_q["id"])["data"]
+    assert res_q["duplicate_skipped"] is True
+    assert res_q["entity"]["id"] == dup_q["id"]
+    assert res_q["entity"]["explanation"] == "Keep this existing explanation"
+    # No duplicate active questions and trashed copy was cleaned up
+    assert len(api.list_lifecycle_items("trashed")["data"]["questions"]) == 0
+
+    # 4. Duplicate-safe restore for a chapter: trash a chapter, recreate same-name chapter with 1 shared Q, restore
+    ch_new = api.create_chapter({"subject_id": "bigdata", "name": "Temp Dup Chapter"})["data"]
+    shared_q_payload = {"options": ["A", "B"], "answer": 0}
+    q_shared_trashed = api.create_question(
+        {
+            "subject_id": "bigdata",
+            "chapter_id": ch_new["id"],
+            "qtype": "mcq",
+            "prompt": "Shared duplicate question?",
+            "payload": shared_q_payload,
+        }
+    )["data"]
+    q_unique_trashed = api.create_question(
+        {
+            "subject_id": "bigdata",
+            "chapter_id": ch_new["id"],
+            "qtype": "mcq",
+            "prompt": "Unique question from trash?",
+            "payload": shared_q_payload,
+        }
+    )["data"]
+    assert api.trash_entity("chapter", ch_new["id"])["ok"] is True
+
+    ch_replacement = api.create_chapter({"subject_id": "bigdata", "name": "Temp Dup Chapter"})["data"]
+    q_existing = api.create_question(
+        {
+            "subject_id": "bigdata",
+            "chapter_id": ch_replacement["id"],
+            "qtype": "mcq",
+            "prompt": "Shared duplicate question?",
+            "payload": shared_q_payload,
+            "explanation": "Existing untouched explanation",
+        }
+    )["data"]
+
+    res_ch = api.restore_entity("chapter", ch_new["id"])["data"]
+    assert res_ch["duplicate_skipped"] is True
+    assert res_ch["entity"]["id"] == ch_replacement["id"]
+
+    final_qs = api.list_questions({"chapter_id": ch_replacement["id"], "status": "active"})["data"]
+    assert len(final_qs) == 2
+    by_id = {q["id"]: q for q in final_qs}
+    assert q_existing["id"] in by_id
+    assert by_id[q_existing["id"]]["explanation"] == "Existing untouched explanation"
+    assert q_unique_trashed["id"] in by_id
+    assert q_shared_trashed["id"] not in by_id
+

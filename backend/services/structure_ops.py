@@ -730,7 +730,379 @@ class StructureOpsService:
         return self.set_entity_status(entity_type, entity_id, "trashed")
 
     def restore_entity(self, entity_type: str, entity_id: str) -> dict[str, Any]:
-        return self.set_entity_status(entity_type, entity_id, "active")
+        """Restore an entity to active, keeping existing identical content unchanged if already present."""
+        clean_type = _validate_entity_type(entity_type)
+        if clean_type == "question":
+            return self._restore_question_safe(entity_id)
+        if clean_type == "glossary_term":
+            return self._restore_glossary_term_safe(entity_id)
+        if clean_type == "topic":
+            return self._restore_topic_safe(entity_id)
+        if clean_type == "chapter":
+            return self._restore_chapter_safe(entity_id)
+        return self._restore_subject_safe(entity_id)
+
+    def _active_question_hashes(self, conn: Any, chapter_id: str) -> set[str]:
+        rows = conn.execute(
+            """
+            SELECT content_hash FROM questions
+            WHERE chapter_id = ? AND status = 'active' AND content_hash != '';
+            """,
+            (chapter_id,),
+        ).fetchall()
+        return {str(r["content_hash"]) for r in rows}
+
+    def _merge_topic_contents(
+        self,
+        conn: Any,
+        *,
+        source_topic_id: str,
+        target_chapter_id: str,
+        target_subject_id: str,
+        target_topic_id: str,
+        now: str,
+    ) -> None:
+        """Move non-duplicate questions/glossary from source_topic_id into target_topic_id; drop duplicates."""
+        active_hashes = self._active_question_hashes(conn, target_chapter_id)
+        q_rows = conn.execute(
+            "SELECT id, content_hash, status FROM questions WHERE topic_id = ?;",
+            (source_topic_id,),
+        ).fetchall()
+        for q_row in q_rows:
+            c_hash = str(q_row["content_hash"] or "")
+            if c_hash and c_hash in active_hashes:
+                conn.execute("DELETE FROM questions WHERE id = ?;", (q_row["id"],))
+            else:
+                if c_hash and q_row["status"] == "active":
+                    active_hashes.add(c_hash)
+                conn.execute(
+                    """
+                    UPDATE questions
+                    SET subject_id = ?, chapter_id = ?, topic_id = ?, updated_at = ?
+                    WHERE id = ?;
+                    """,
+                    (target_subject_id, target_chapter_id, target_topic_id, now, q_row["id"]),
+                )
+
+        existing_terms = {
+            str(r["term"]).strip().lower()
+            for r in conn.execute(
+                "SELECT term FROM glossary_terms WHERE chapter_id = ?;",
+                (target_chapter_id,),
+            ).fetchall()
+        }
+        g_rows = conn.execute(
+            "SELECT id, term FROM glossary_terms WHERE topic_id = ?;",
+            (source_topic_id,),
+        ).fetchall()
+        for g_row in g_rows:
+            key = str(g_row["term"]).strip().lower()
+            if key in existing_terms:
+                conn.execute("DELETE FROM glossary_terms WHERE id = ?;", (g_row["id"],))
+            else:
+                existing_terms.add(key)
+                conn.execute(
+                    """
+                    UPDATE glossary_terms
+                    SET subject_id = ?, chapter_id = ?, topic_id = ?, updated_at = ?
+                    WHERE id = ?;
+                    """,
+                    (target_subject_id, target_chapter_id, target_topic_id, now, g_row["id"]),
+                )
+
+    def _merge_chapter_contents(
+        self,
+        conn: Any,
+        *,
+        source_chapter_id: str,
+        target_chapter_id: str,
+        target_subject_id: str,
+        now: str,
+    ) -> None:
+        """Move non-duplicate topics, questions, and glossary terms into target_chapter_id; drop duplicates."""
+        target_topics = conn.execute(
+            "SELECT id, slug, title FROM topics WHERE chapter_id = ? AND status = 'active';",
+            (target_chapter_id,),
+        ).fetchall()
+        by_slug = {str(t["slug"]): str(t["id"]) for t in target_topics}
+        by_title = {str(t["title"]).strip().lower(): str(t["id"]) for t in target_topics}
+
+        source_topics = conn.execute(
+            "SELECT id, slug, title FROM topics WHERE chapter_id = ?;",
+            (source_chapter_id,),
+        ).fetchall()
+        for st in source_topics:
+            match_tid = by_slug.get(str(st["slug"])) or by_title.get(str(st["title"]).strip().lower())
+            if match_tid is not None:
+                self._merge_topic_contents(
+                    conn,
+                    source_topic_id=str(st["id"]),
+                    target_chapter_id=target_chapter_id,
+                    target_subject_id=target_subject_id,
+                    target_topic_id=match_tid,
+                    now=now,
+                )
+                conn.execute("DELETE FROM topics WHERE id = ?;", (st["id"],))
+            else:
+                # Move unique topic (and its non-duplicate questions) to target_chapter_id
+                active_hashes = self._active_question_hashes(conn, target_chapter_id)
+                q_rows = conn.execute(
+                    "SELECT id, content_hash, status FROM questions WHERE topic_id = ?;",
+                    (st["id"],),
+                ).fetchall()
+                for q_row in q_rows:
+                    c_hash = str(q_row["content_hash"] or "")
+                    if c_hash and c_hash in active_hashes:
+                        conn.execute("DELETE FROM questions WHERE id = ?;", (q_row["id"],))
+                    else:
+                        if c_hash and q_row["status"] == "active":
+                            active_hashes.add(c_hash)
+                        conn.execute(
+                            """
+                            UPDATE questions
+                            SET subject_id = ?, chapter_id = ?, updated_at = ?
+                            WHERE id = ?;
+                            """,
+                            (target_subject_id, target_chapter_id, now, q_row["id"]),
+                        )
+                slug_conflict = conn.execute(
+                    "SELECT 1 FROM topics WHERE chapter_id = ? AND slug = ?;",
+                    (target_chapter_id, st["slug"]),
+                ).fetchone()
+                next_slug = (
+                    f"{st['slug']}-{str(st['id'])[:6]}"
+                    if slug_conflict is not None
+                    else st["slug"]
+                )
+                conn.execute(
+                    "UPDATE topics SET chapter_id = ?, slug = ?, updated_at = ? WHERE id = ?;",
+                    (target_chapter_id, next_slug, now, st["id"]),
+                )
+
+        # Un-topicked questions in source_chapter_id
+        active_hashes = self._active_question_hashes(conn, target_chapter_id)
+        loose_qs = conn.execute(
+            "SELECT id, content_hash, status FROM questions WHERE chapter_id = ? AND topic_id IS NULL;",
+            (source_chapter_id,),
+        ).fetchall()
+        for q_row in loose_qs:
+            c_hash = str(q_row["content_hash"] or "")
+            if c_hash and c_hash in active_hashes:
+                conn.execute("DELETE FROM questions WHERE id = ?;", (q_row["id"],))
+            else:
+                if c_hash and q_row["status"] == "active":
+                    active_hashes.add(c_hash)
+                conn.execute(
+                    "UPDATE questions SET subject_id = ?, chapter_id = ?, updated_at = ? WHERE id = ?;",
+                    (target_subject_id, target_chapter_id, now, q_row["id"]),
+                )
+
+        # Remaining glossary terms in source_chapter_id
+        existing_terms = {
+            str(r["term"]).strip().lower()
+            for r in conn.execute(
+                "SELECT term FROM glossary_terms WHERE chapter_id = ?;",
+                (target_chapter_id,),
+            ).fetchall()
+        }
+        g_rows = conn.execute(
+            "SELECT id, term FROM glossary_terms WHERE chapter_id = ?;",
+            (source_chapter_id,),
+        ).fetchall()
+        for g_row in g_rows:
+            key = str(g_row["term"]).strip().lower()
+            if key in existing_terms:
+                conn.execute("DELETE FROM glossary_terms WHERE id = ?;", (g_row["id"],))
+            else:
+                existing_terms.add(key)
+                conn.execute(
+                    "UPDATE glossary_terms SET subject_id = ?, chapter_id = ?, updated_at = ? WHERE id = ?;",
+                    (target_subject_id, target_chapter_id, now, g_row["id"]),
+                )
+
+    def _restore_question_safe(self, question_id: str) -> dict[str, Any]:
+        q = self._questions.get_question(question_id)
+        if q is None:
+            raise KeyError(f"Question not found: {question_id!r}")
+        if q["status"] == "active":
+            return {"entity_type": "question", "entity": q, "duplicate_skipped": False}
+
+        c_hash = str(q.get("content_hash") or "")
+        if c_hash:
+            existing = self._db.fetchone(
+                """
+                SELECT id FROM questions
+                WHERE chapter_id = ? AND status = 'active' AND id != ? AND content_hash = ?
+                LIMIT 1;
+                """,
+                (q["chapter_id"], question_id, c_hash),
+            )
+            if existing is not None:
+                with self._db.transaction() as conn:
+                    conn.execute("DELETE FROM questions WHERE id = ?;", (question_id,))
+                kept = self._questions.get_question(str(existing["id"]))
+                return {"entity_type": "question", "entity": kept, "duplicate_skipped": True}
+
+        res = self.set_entity_status("question", question_id, "active")
+        res["duplicate_skipped"] = False
+        return res
+
+    def _restore_glossary_term_safe(self, term_id: str) -> dict[str, Any]:
+        term = self._glossary.get_term(term_id)
+        if term is None:
+            raise KeyError(f"Glossary term not found: {term_id!r}")
+        if term["status"] == "active":
+            return {"entity_type": "glossary_term", "entity": term, "duplicate_skipped": False}
+
+        existing = self._db.fetchone(
+            """
+            SELECT id FROM glossary_terms
+            WHERE chapter_id = ? AND status = 'active' AND id != ? AND LOWER(TRIM(term)) = LOWER(TRIM(?))
+            LIMIT 1;
+            """,
+            (term["chapter_id"], term_id, term["term"]),
+        )
+        if existing is not None:
+            with self._db.transaction() as conn:
+                conn.execute("DELETE FROM glossary_terms WHERE id = ?;", (term_id,))
+            kept = self._glossary.get_term(str(existing["id"]))
+            return {"entity_type": "glossary_term", "entity": kept, "duplicate_skipped": True}
+
+        res = self.set_entity_status("glossary_term", term_id, "active")
+        res["duplicate_skipped"] = False
+        return res
+
+    def _restore_topic_safe(self, topic_id: str) -> dict[str, Any]:
+        topic = self._catalog.get_topic(topic_id)
+        if topic is None:
+            raise KeyError(f"Topic not found: {topic_id!r}")
+        if topic["status"] == "active":
+            return {"entity_type": "topic", "entity": topic, "duplicate_skipped": False}
+
+        existing = self._db.fetchone(
+            """
+            SELECT id FROM topics
+            WHERE chapter_id = ? AND status = 'active' AND id != ?
+              AND (slug = ? OR LOWER(TRIM(title)) = LOWER(TRIM(?)))
+            LIMIT 1;
+            """,
+            (topic["chapter_id"], topic_id, topic["slug"], topic["title"]),
+        )
+        if existing is not None:
+            target_tid = str(existing["id"])
+            chapter = self._catalog.get_chapter(topic["chapter_id"])
+            subject_id = chapter["subject_id"] if chapter is not None else ""
+            now = _utc_now()
+            with self._db.transaction() as conn:
+                self._merge_topic_contents(
+                    conn,
+                    source_topic_id=topic_id,
+                    target_chapter_id=topic["chapter_id"],
+                    target_subject_id=subject_id,
+                    target_topic_id=target_tid,
+                    now=now,
+                )
+                conn.execute("DELETE FROM topics WHERE id = ?;", (topic_id,))
+            kept = self._catalog.get_topic(target_tid)
+            return {"entity_type": "topic", "entity": kept, "duplicate_skipped": True}
+
+        res = self.set_entity_status("topic", topic_id, "active")
+        res["duplicate_skipped"] = False
+        return res
+
+    def _restore_chapter_safe(self, chapter_id: str) -> dict[str, Any]:
+        ch = self._catalog.get_chapter(chapter_id)
+        if ch is None:
+            raise KeyError(f"Chapter not found: {chapter_id!r}")
+        if ch["status"] == "active":
+            return {"entity_type": "chapter", "entity": ch, "duplicate_skipped": False}
+
+        existing = self._db.fetchone(
+            """
+            SELECT id FROM chapters
+            WHERE subject_id = ? AND status = 'active' AND id != ?
+              AND (
+                LOWER(TRIM(name)) = LOWER(TRIM(?))
+                OR (TRIM(?) != '' AND LOWER(TRIM(name_en)) = LOWER(TRIM(?)))
+              )
+            LIMIT 1;
+            """,
+            (ch["subject_id"], chapter_id, ch["name"], ch.get("name_en", ""), ch.get("name_en", "")),
+        )
+        if existing is not None:
+            target_cid = str(existing["id"])
+            now = _utc_now()
+            with self._db.transaction() as conn:
+                self._merge_chapter_contents(
+                    conn,
+                    source_chapter_id=chapter_id,
+                    target_chapter_id=target_cid,
+                    target_subject_id=ch["subject_id"],
+                    now=now,
+                )
+                conn.execute("DELETE FROM chapters WHERE id = ?;", (chapter_id,))
+            kept = self._catalog.get_chapter(target_cid)
+            return {"entity_type": "chapter", "entity": kept, "duplicate_skipped": True}
+
+        res = self.set_entity_status("chapter", chapter_id, "active")
+        res["duplicate_skipped"] = False
+        return res
+
+    def _restore_subject_safe(self, subject_id: str) -> dict[str, Any]:
+        sub = self._catalog.get_subject(subject_id)
+        if sub is None:
+            raise KeyError(f"Subject not found: {subject_id!r}")
+        if sub["status"] == "active":
+            return {"entity_type": "subject", "entity": sub, "duplicate_skipped": False}
+
+        existing = self._db.fetchone(
+            """
+            SELECT id FROM subjects
+            WHERE status = 'active' AND id != ?
+              AND (
+                LOWER(TRIM(name)) = LOWER(TRIM(?))
+                OR (TRIM(?) != '' AND LOWER(TRIM(name_en)) = LOWER(TRIM(?)))
+              )
+            LIMIT 1;
+            """,
+            (subject_id, sub["name"], sub.get("name_en", ""), sub.get("name_en", "")),
+        )
+        if existing is not None:
+            target_sid = str(existing["id"])
+            now = _utc_now()
+            with self._db.transaction() as conn:
+                target_chapters = conn.execute(
+                    "SELECT id, name, name_en FROM chapters WHERE subject_id = ? AND status = 'active';",
+                    (target_sid,),
+                ).fetchall()
+                by_name = {str(c["name"]).strip().lower(): str(c["id"]) for c in target_chapters}
+                source_chapters = conn.execute(
+                    "SELECT id, name FROM chapters WHERE subject_id = ?;",
+                    (subject_id,),
+                ).fetchall()
+                for sc in source_chapters:
+                    match_cid = by_name.get(str(sc["name"]).strip().lower())
+                    if match_cid is not None:
+                        self._merge_chapter_contents(
+                            conn,
+                            source_chapter_id=str(sc["id"]),
+                            target_chapter_id=match_cid,
+                            target_subject_id=target_sid,
+                            now=now,
+                        )
+                        conn.execute("DELETE FROM chapters WHERE id = ?;", (sc["id"],))
+                    else:
+                        conn.execute(
+                            "UPDATE chapters SET subject_id = ?, updated_at = ? WHERE id = ?;",
+                            (target_sid, now, sc["id"]),
+                        )
+                conn.execute("DELETE FROM subjects WHERE id = ?;", (subject_id,))
+            kept = self._catalog.get_subject(target_sid)
+            return {"entity_type": "subject", "entity": kept, "duplicate_skipped": True}
+
+        res = self.set_entity_status("subject", subject_id, "active")
+        res["duplicate_skipped"] = False
+        return res
 
     def bulk_set_questions_status(self, question_ids: Sequence[str], status: str) -> dict[str, Any]:
         clean_status = status.strip().lower()

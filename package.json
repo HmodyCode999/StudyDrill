@@ -1,7 +1,7 @@
 {
   "name": "studydrill",
   "version": "3.0.0",
-  "description": "StudyDrill v3.0 — Local-First Desktop Academic Workstation (PyWebView + SQLite WAL + React 19 + SDTF v1)",
+  "description": "StudyDrill v3.0",
   "private": true,
   "type": "module",
   "scripts": {

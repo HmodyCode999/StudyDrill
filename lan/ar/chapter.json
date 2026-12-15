@@ -44,6 +44,8 @@
     "launchTopicError": "تعذر بدء تدريب الموضوع",
     "reorderTopicsSuccess": "تم حفظ الترتيب الجديد للمواضيع",
     "reorderTopicsError": "تعذر حفظ ترتيب المواضيع",
+    "trashedTopic": "تم نقل موضوع \"{name}\" إلى المحذوفات",
+    "restoredTopic": "تم استرجاع موضوع \"{name}\"",
     "topicCard": {
       "dragAria": "سحب لإعادة ترتيب موضوع {title}",
       "hidePrimer": "إخفاء تفاصيل الملخص",
@@ -51,6 +53,7 @@
       "masteryLine": "متقن {mastered} · تعلّم {learning} · ضعيف {weak}",
       "primerBtn": "ملخص",
       "editSource": "تعديل المصدر (SDTF)",
+      "trashTopic": "نقل إلى المحذوفات",
       "masteredCount": "{count} متقن",
       "notStarted": "لسه ما بدأتش",
       "reorderHint": "اسحب المقبض لإعادة الترتيب",

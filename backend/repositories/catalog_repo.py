@@ -132,9 +132,12 @@ class CatalogRepository:
         if not clean_name:
             raise ValueError("Subject name must not be empty")
 
-        sid = (subject_id or _slugify(name_en or clean_name, "sub")).strip()
+        base_sid = (subject_id or _slugify(name_en or clean_name, "sub")).strip()
         now = _utc_now()
         with self._db.transaction() as conn:
+            sid = base_sid
+            if subject_id is None and conn.execute("SELECT 1 FROM subjects WHERE id = ?;", (sid,)).fetchone() is not None:
+                sid = f"{base_sid}-{uuid.uuid4().hex[:6]}"
             order = (
                 int(sort_order)
                 if sort_order is not None
@@ -267,11 +270,14 @@ class CatalogRepository:
         if not clean_name:
             raise ValueError("Chapter name must not be empty")
 
-        cid = (chapter_id or f"{subject_id}-{_slugify(name_en or clean_name, 'ch')}").strip()
+        base_cid = (chapter_id or f"{subject_id}-{_slugify(name_en or clean_name, 'ch')}").strip()
         now = _utc_now()
         meta_json = json.dumps(meta if isinstance(meta, dict) else {}, ensure_ascii=False)
 
         with self._db.transaction() as conn:
+            cid = base_cid
+            if chapter_id is None and conn.execute("SELECT 1 FROM chapters WHERE id = ?;", (cid,)).fetchone() is not None:
+                cid = f"{base_cid}-{uuid.uuid4().hex[:6]}"
             order = (
                 int(sort_order)
                 if sort_order is not None
@@ -525,11 +531,67 @@ class CatalogRepository:
         """Return total active row counts across subjects, chapters, topics, primers, glossary, and questions."""
         return {
             "subjects": int(self._db.scalar("SELECT COUNT(*) FROM subjects WHERE status = 'active';", default=0)),
-            "chapters": int(self._db.scalar("SELECT COUNT(*) FROM chapters WHERE status = 'active';", default=0)),
-            "topics": int(self._db.scalar("SELECT COUNT(*) FROM topics WHERE status = 'active';", default=0)),
-            "primers": int(self._db.scalar("SELECT COUNT(*) FROM topic_primers;", default=0)),
-            "glossary_terms": int(
-                self._db.scalar("SELECT COUNT(*) FROM glossary_terms WHERE status = 'active';", default=0)
+            "chapters": int(
+                self._db.scalar(
+                    """
+                    SELECT COUNT(*) FROM chapters c
+                    JOIN subjects s ON s.id = c.subject_id
+                    WHERE c.status = 'active' AND s.status = 'active';
+                    """,
+                    default=0,
+                )
             ),
-            "questions": int(self._db.scalar("SELECT COUNT(*) FROM questions WHERE status = 'active';", default=0)),
+            "topics": int(
+                self._db.scalar(
+                    """
+                    SELECT COUNT(*) FROM topics t
+                    JOIN chapters c ON c.id = t.chapter_id
+                    JOIN subjects s ON s.id = c.subject_id
+                    WHERE t.status = 'active' AND c.status = 'active' AND s.status = 'active';
+                    """,
+                    default=0,
+                )
+            ),
+            "primers": int(
+                self._db.scalar(
+                    """
+                    SELECT COUNT(*) FROM topic_primers tp
+                    JOIN topics t ON t.id = tp.topic_id
+                    JOIN chapters c ON c.id = t.chapter_id
+                    JOIN subjects s ON s.id = c.subject_id
+                    WHERE t.status = 'active' AND c.status = 'active' AND s.status = 'active';
+                    """,
+                    default=0,
+                )
+            ),
+            "glossary_terms": int(
+                self._db.scalar(
+                    """
+                    SELECT COUNT(*) FROM glossary_terms g
+                    JOIN subjects s ON s.id = g.subject_id
+                    JOIN chapters c ON c.id = g.chapter_id
+                    LEFT JOIN topics t ON t.id = g.topic_id
+                    WHERE g.status = 'active'
+                      AND s.status = 'active'
+                      AND c.status = 'active'
+                      AND (t.id IS NULL OR t.status = 'active');
+                    """,
+                    default=0,
+                )
+            ),
+            "questions": int(
+                self._db.scalar(
+                    """
+                    SELECT COUNT(*) FROM questions q
+                    JOIN subjects s ON s.id = q.subject_id
+                    JOIN chapters c ON c.id = q.chapter_id
+                    LEFT JOIN topics t ON t.id = q.topic_id
+                    WHERE q.status = 'active'
+                      AND s.status = 'active'
+                      AND c.status = 'active'
+                      AND (t.id IS NULL OR t.status = 'active');
+                    """,
+                    default=0,
+                )
+            ),
         }
