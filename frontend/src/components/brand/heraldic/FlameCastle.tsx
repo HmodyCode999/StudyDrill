@@ -105,9 +105,9 @@ export const FlameCastle = memo(function FlameCastle({
     if (glowRef.current) glowRef.current.style.transformOrigin = '240px 118px';
     let flameActive = level > 0.004;
 
-    const applyFrame = (nowMs: number, dt: number) => {
+    const applyFrame = (nowMs: number, dt: number, force = false) => {
       const target = FLAME_LEVELS[targetStateRef.current];
-      if (target === 0 && !flameActive) return;
+      if (target === 0 && !flameActive && !force) return;
 
       vel += ((target - level) * 26 - vel * 8.5) * dt;
       level += vel * dt;
@@ -167,7 +167,7 @@ export const FlameCastle = memo(function FlameCastle({
       }
     };
 
-    applyFrame(1600, 0);
+    applyFrame(1600, 0, true);
 
     if (!shouldTick) return;
 
@@ -175,6 +175,37 @@ export const FlameCastle = memo(function FlameCastle({
       applyFrame(now, Math.min(0.05, deltaMs / 1000));
     }, 32);
   }, [animated, isVisible]);
+
+  // Keep static / reduced-motion / offscreen renders synced immediately when flameState toggles
+  useEffect(() => {
+    const shouldTick = animated && isVisible && !prefersReducedMotion();
+    if (shouldTick) return;
+
+    const lv = FLAME_LEVELS[effectiveState];
+    const refs = [outerRef.current, midRef.current, coreRef.current];
+    if (lv <= 0.004) {
+      for (const el of refs) {
+        if (el) el.style.opacity = '0';
+      }
+      if (glowRef.current) glowRef.current.style.opacity = '0';
+      for (const el of emberRefs.current) {
+        if (el) el.setAttribute('opacity', '0');
+      }
+      return;
+    }
+
+    for (const el of refs) {
+      if (el) {
+        el.style.transform = `scale(${Math.min(1, lv).toFixed(3)},${lv.toFixed(3)})`;
+        el.style.opacity = Math.min(1, lv * 1.7).toFixed(3);
+      }
+    }
+    if (glowRef.current) {
+      const gScale = 0.45 + lv * 0.55;
+      glowRef.current.style.opacity = (Math.min(1, lv) * 0.92).toFixed(3);
+      glowRef.current.style.transform = `scale(${gScale.toFixed(3)})`;
+    }
+  }, [effectiveState, animated, isVisible]);
 
   const handleClick = () => {
     if (!interactive || controlledFlameState !== undefined) return;
@@ -237,22 +268,26 @@ export const FlameCastle = memo(function FlameCastle({
         cy="118"
         rx="118"
         ry="108"
+        opacity="0"
         fill={`url(#${resolveId('flameGlow')})`}
       />
 
-      <g>
+      <g data-castle-flame-group="true">
         <path
           ref={outerRef}
+          opacity="0"
           fill={`url(#${resolveId('flameOuter')})`}
           d={CASTLE_FLAME_PATHS.outer}
         />
         <path
           ref={midRef}
+          opacity="0"
           fill={`url(#${resolveId('flameMid')})`}
           d={CASTLE_FLAME_PATHS.mid}
         />
         <path
           ref={coreRef}
+          opacity="0"
           fill={`url(#${resolveId('flameCore')})`}
           d={CASTLE_FLAME_PATHS.core}
         />

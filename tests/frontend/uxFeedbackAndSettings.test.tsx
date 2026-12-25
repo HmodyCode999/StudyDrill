@@ -146,6 +146,7 @@ describe('Brand Emblem, Living Flame BootSplash & Loader', () => {
 
     expect(container.querySelector('.sd-splash--heraldic')).toBeNull();
     expect(container.querySelector('.sd-splash-beam')).not.toBeNull();
+    expect(screen.queryByTestId('boot-splash-motto')).toBeNull();
     expect(container.querySelector('.sd-loader-rail')).not.toBeNull();
     expect(container.querySelector('.sd-emblem-dragon-crest')).toBeNull();
     expect(screen.queryByTestId('boot-splash-dragon')).toBeNull();
@@ -162,6 +163,7 @@ describe('Brand Emblem, Living Flame BootSplash & Loader', () => {
     );
     expect(container.querySelector('.sd-splash--heraldic')).not.toBeNull();
     expect(container.querySelector('.sd-splash-beam')).toBeNull();
+    expect(screen.getByTestId('boot-splash-motto')).toHaveTextContent('We Light the Way');
     expect(container.querySelector('.sd-loader-rail')).toBeNull();
     expect(container.querySelector('.sd-splash--heraldic')?.getAttribute('data-splash-awakened')).toBe('false');
     expect(container.querySelector('.sd-emblem-dragon-crest')).not.toBeNull();

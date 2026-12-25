@@ -467,7 +467,18 @@ describe('i18n Dictionary Parity & Runtime Engine (lan/ar/*.json <-> lan/en/*.js
     const castleWrap = screen.getByTestId('citadel-flame-castle');
     const bannerWrap = screen.getByTestId('citadel-dragon-banner');
     const redKeepWrap = screen.getByTestId('citadel-red-keep');
-    expect(castleWrap.querySelector('svg[data-flame]')).toHaveAttribute('data-flame', 'off');
+    const castleSvg = castleWrap.querySelector('svg[data-flame]');
+    expect(castleSvg).toHaveAttribute('data-flame', 'off');
+    // Unlit beacon tower must genuinely hide all 3 flame layers & glow (no double-flame regression)
+    const castleFlamePaths = Array.from(
+      castleSvg?.querySelectorAll('[data-castle-flame-group="true"] path') ?? []
+    ) as SVGPathElement[];
+    expect(castleFlamePaths).toHaveLength(3);
+    for (const flamePath of castleFlamePaths) {
+      expect(flamePath.style.opacity).toBe('0');
+    }
+    const castleGlow = castleSvg?.querySelector('ellipse[rx="118"]') as SVGEllipseElement | null;
+    expect(castleGlow?.style.opacity).toBe('0');
     expect(redKeepWrap.querySelector('svg[data-burning]')).toHaveAttribute('data-burning', 'false');
     expect(bannerWrap).toHaveAttribute('data-raised', 'false');
     expect(screen.queryByTestId('citadel-golden-dragon')).toBeNull();

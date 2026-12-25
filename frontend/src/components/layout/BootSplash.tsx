@@ -154,25 +154,24 @@ export function BootSplash({
             StudyDrill
           </h1>
 
-          <p
-            dir="ltr"
-            data-testid="boot-splash-motto"
-            className={cn(
-              'sd-splash-motto font-serif italic',
-              heraldicThemeEnabled && 'sd-splash-motto--heraldic',
-              flameIgnited && 'is-writing',
-              awakened && 'is-lit',
-              !visualEffectsEnabled && 'is-static'
-            )}
-          >
-            “We Light the Way”
-          </p>
-
-          {!heraldicThemeEnabled ? (
+          {heraldicThemeEnabled ? (
+            <p
+              dir="ltr"
+              data-testid="boot-splash-motto"
+              className={cn(
+                'sd-splash-motto sd-splash-motto--heraldic font-serif italic',
+                flameIgnited && 'is-writing',
+                awakened && 'is-lit',
+                !visualEffectsEnabled && 'is-static'
+              )}
+            >
+              “We Light the Way”
+            </p>
+          ) : (
             <div aria-hidden="true" className="sd-splash-beam">
               <span style={progressStyle} className="sd-splash-beam-fill" />
             </div>
-          ) : null}
+          )}
         </div>
       </div>
     </div>
