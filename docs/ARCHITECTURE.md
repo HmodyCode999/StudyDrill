@@ -70,7 +70,7 @@ flowchart TB
 ### 2.1 Boot Sequence (`app.py`)
 1. **CLI & Config Resolution (`backend/config.py`):**
    - Resolves two distinct roots so frozen executables work cleanly without ever writing into read-only install directories:
-     - `resource_root` (`get_resource_root()`): `sys._MEIPASS` under PyInstaller (`_internal/` in `--onedir` or temp dir in `--onefile`), executable directory under Nuitka `--standalone`, or repository root in dev mode. Used for read-only bundled assets (`frontend/dist`, `backend/db/migrations`, `backend/prompts/sdtf_guide.md`, `AI.md`).
+     - `resource_root` (`get_resource_root()`): `sys._MEIPASS` under PyInstaller (runtime extraction dir in default `--onefile` mode, or `_internal/` in optional `--onedir` mode), executable directory under Nuitka `--standalone`, or repository root in dev mode. Used for read-only bundled assets (`frontend/dist`, `backend/db/migrations`, `backend/prompts/sdtf_guide.md`, `AI.md`).
      - `data_dir` (`resolve_data_dir()`): Explicit `--data-dir` &rarr; `STUDYDRILL_DATA_DIR` &rarr; `--portable` (`<exe_dir>/portable_data`) &rarr; `%LOCALAPPDATA%\StudyDrill` on Windows. Used for all writable state (`studydrill.db`, `logs/`, `backups/`, `instance_lock.json`, `webview_storage/`).
 2. **Single-Instance Lock & External File IPC (`backend/single_instance.py`, `backend/file_association.py`):**
    - Acquires a scoped Win32 Named Mutex (`Local\StudyDrill_SingleInstance_v3`, hashed per directory in portable mode).

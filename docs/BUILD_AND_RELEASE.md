@@ -4,14 +4,12 @@
 
 ---
 
-## 1. Packaging Strategy: Why Zero-Extraction Standalone Bundles?
+## 1. Packaging Strategy: Single-File Standalone `StudyDrill.exe`
 
-Naive PyInstaller `--onefile` executables compress the Python interpreter, DLLs, and frontend static files into a single archive that **decompresses into `%TEMP%\_MEIxxxxx` on every single launch**. On Windows with Defender real-time scanning, that adds 3–8 seconds of cold-start latency and can leave orphaned temporary folders behind.
+StudyDrill's release pipeline ([`scripts/build_release.py`](../scripts/build_release.py)) ships a **single standalone Windows executable** (`release/StudyDrill.exe`) alongside a verified `release/SHA256SUMS.txt` checksum file so users can download and run the app directly with zero installer or archive extraction:
 
-StudyDrill's release pipeline ([`scripts/build_release.py`](../scripts/build_release.py)) avoids `--onefile` extraction completely and ships a **fast-startup standalone directory bundle** (`release/StudyDrill/StudyDrill.exe` + `_internal/`) packaged into a portable archive (`release/StudyDrill-v3.1.0-win64.zip`) with verified SHA-256 checksums:
-
-- **Default Engine (`pyinstaller` `--onedir`):** Instant native launch (zero `%TEMP%` decompression), embedded multi-DPI application icon (`studydrill.ico`), Windows `VSVersionInfo` binary metadata, `--noconsole` (zero terminal flash), explicit PyWebView/pythonnet/bottle hidden imports, and aggressive exclusion of unused heavy modules (`tkinter`, `matplotlib`, `numpy`, `pandas`, `PyQt*`, `pytest`, etc.).
-- **Optional Engine (`nuitka` `--standalone`):** Compiles Python modules to native C/C++ with `--windows-console-mode=disable` and the exact same bundled data directories for maximum ahead-of-time startup speed and native binary optimization.
+- **Default Engine & Mode (`--engine pyinstaller --mode onefile`):** Packages the Python runtime, PyWebView/WebView2 bindings, SQLite migrations, and bundled `frontend/dist/` into a single `release/StudyDrill.exe` via PyInstaller `--onefile --noconsole`. Embeds the multi-DPI application icon (`studydrill.ico`) and Windows `VSVersionInfo` binary metadata, registers explicit hidden imports (`webview`, `pythonnet`, `clr_loader`, `bottle`, `sqlite3`, etc.), and aggressively excludes unused heavy modules (`tkinter`, `matplotlib`, `numpy`, `pandas`, `scipy`, `PIL`, `PyQt*`, `pytest`, etc.) to keep the binary compact and startup crisp.
+- **Optional Folder & Nuitka Modes (`--mode onedir`, `--mode all`, `--engine nuitka --mode onedir`):** When zero-extraction startup is preferred over a single file, `--mode onedir` outputs `release/StudyDrill/StudyDrill.exe` + `_internal/` plus a portable `release/StudyDrill-v3.1.0-win64.zip`. `--engine nuitka --mode onedir` compiles Python modules to native C/C++ via Nuitka `--standalone` with `--windows-console-mode=disable` and the same bundled data directories.
 
 ---
 
@@ -20,11 +18,11 @@ StudyDrill's release pipeline ([`scripts/build_release.py`](../scripts/build_rel
 | Tool | Minimum Version | Purpose |
 |---|---|---|
 | **Windows 10 / 11 (x64)** | 1903+ | Target desktop platform |
-| **Python** | 3.11+ (tested on 3.13) | Backend runtime + packager |
+| **Python** | 3.12+ (tested on 3.13) | Backend runtime + packager |
 | **Node.js & npm** | Node 20+ | React/TypeScript production bundle (`tsc --noEmit && vite build`) |
 | **Microsoft Edge WebView2 Runtime** | Evergreen (pre-installed on Win 11) | Native Chromium rendering surface for PyWebView |
 | **PyInstaller** *(default)* | 6.x | `pip install pyinstaller` |
-| **Nuitka + C Compiler** *(optional)* | 2.x + MinGW64 / MSVC | `pip install nuitka` (only required for `--engine nuitka`) |
+| **Nuitka + C Compiler** *(optional)* | 2.x + MinGW64 / MSVC | `pip install nuitka` (only required for `--engine nuitka --mode onedir`) |
 
 ---
 
@@ -33,10 +31,10 @@ StudyDrill's release pipeline ([`scripts/build_release.py`](../scripts/build_rel
 From the repository root:
 
 ```powershell
-# Recommended: Full frontend build + tuned PyInstaller --onedir + ZIP + SHA256 + live .exe smoke test
+# Recommended: Full frontend build + single-file StudyDrill.exe + SHA256SUMS.txt + headless self-check
 python scripts/build_release.py --smoke-test
 
-# Or via npm workspace script:
+# Default build via npm workspace script (runs `python scripts/build_release.py`):
 npm run release:build
 ```
 
@@ -44,22 +42,26 @@ npm run release:build
 
 | Flag | Default | Description |
 |---|---|---|
-| `--engine pyinstaller` | **Default** | Builds a tuned PyInstaller `--onedir` bundle in `release/StudyDrill/`. |
-| `--engine nuitka` | — | Compiles a Nuitka `--standalone` C++ bundle in `release/StudyDrill/`. |
+| `--engine pyinstaller` | **Default** | Packaging backend: tuned PyInstaller (supports `onefile`, `onedir`, `all`). |
+| `--engine nuitka` | — | Compiles a Nuitka `--standalone` C++ bundle in `release/StudyDrill/` + `.zip` (requires `--mode onedir`). |
+| `--mode onefile` | **Default** | Produces a single standalone `release/StudyDrill.exe` and removes any stale `release/StudyDrill/` directory. |
+| `--mode onedir` | — | Produces `release/StudyDrill/StudyDrill.exe` + `_internal/` and packs `release/StudyDrill-v3.1.0-win64.zip`. |
+| `--mode all` | — | Builds both `onedir` (with `.zip`) and `onefile` (`release/StudyDrill.exe`) and checksums both. |
 | `--skip-frontend` | `False` | Skips `npm --prefix frontend run build` and reuses an existing `frontend/dist/`. |
-| `--smoke-test` | `False` | Launches the compiled `release/StudyDrill/StudyDrill.exe --smoke-test --data-dir <isolated_temp>` after packaging to verify WebView2 hydration, SQLite WAL initialization, and clean shutdown. |
+| `--smoke-test` | `False` | Runs the headless `StudyDrill.exe --self-check --data-dir <isolated_temp>` check after packaging to verify bundled assets, SQLite WAL initialization, and clean shutdown. |
+| `--gui-smoke-test` | `False` | Also runs interactive WebView2 `StudyDrill.exe --smoke-test --data-dir <isolated_temp>` (requires an unlocked interactive Windows desktop). |
 
 ---
 
 ## 4. Bundled Assets & Runtime Path Resolution
 
-StudyDrill strictly separates **read-only bundled application resources** from **writable user data** so the application works identically whether installed in `C:\Program Files\StudyDrill`, extracted to a user folder, or run in `--portable` mode from a USB drive.
+StudyDrill strictly separates **read-only bundled application resources** from **writable user data** so the application works identically whether placed in `C:\Program Files\StudyDrill`, run from `Downloads`, or launched in `--portable` mode from a USB drive.
 
 ### 4.1 Read-Only Resource Root (`AppConfig.resource_root`)
 
 Resolved by [`get_resource_root()`](../backend/config.py) in [`backend/config.py`](../backend/config.py):
 
-1. **PyInstaller Frozen Mode (`sys.frozen` + `sys._MEIPASS`):** Points to `Path(sys._MEIPASS)` (the `_internal/` directory next to `StudyDrill.exe`).
+1. **PyInstaller Frozen Mode (`sys.frozen` + `sys._MEIPASS`):** Points to `Path(sys._MEIPASS)` — the temporary runtime extraction directory in default `--onefile` mode (or the `_internal/` directory next to `StudyDrill.exe` in optional `--onedir` mode).
 2. **Nuitka Frozen Mode (`__compiled__` or `sys.frozen` without `_MEIPASS`):** Points to `Path(sys.executable).resolve().parent`.
 3. **Development Mode:** Points to the repository root (`c:\...\StudyDrill`).
 
@@ -79,9 +81,9 @@ The build script bundles these exact read-only assets into `resource_root`:
 
 | Launch Mode | Writable Data Directory | Contents |
 |---|---|---|
-| **Standard Windows Launch** | `%LOCALAPPDATA%\StudyDrill\` | `studydrill.db` (+ `-wal`/`-shm`), `snapshots/`, `logs/` |
-| **Portable Mode (`StudyDrill.exe --portable`)** | `<exe_dir>\portable_data\` | Self-contained DB, snapshots, and logs |
-| **Custom Override (`--data-dir <path>` or `STUDYDRILL_DATA_DIR`)** | `<path>` | Used by `--smoke-test` and automated tests |
+| **Standard Windows Launch** | `%LOCALAPPDATA%\StudyDrill\` | `studydrill.db` (+ `-wal`/`-shm`), `backups/`, `logs/`, `icons/`, `webview_storage/` |
+| **Portable Mode (`StudyDrill.exe --portable`)** | `<exe_dir>\portable_data\` | Self-contained DB, backups, logs, icons, and WebView storage |
+| **Custom Override (`--data-dir <path>` or `STUDYDRILL_DATA_DIR`)** | `<path>` | Used by `--self-check`, `--smoke-test`, and automated tests |
 
 ---
 
@@ -98,27 +100,26 @@ If the runtime is absent on a stripped Windows installation, StudyDrill displays
 On window close, [`app.py`](../app.py) executes its registered cleanup callback:
 
 1. Releases the Windows single-instance named mutex (`SingleInstanceGuard.release()`).
-2. Calls `DatabaseManager.close()`, which runs `PRAGMA wal_checkpoint(TRUNCATE)` before closing the SQLite connection—flushing every uncommitted WAL frame into `studydrill.db` so backups or portable folder copies never lose recent progress.
+2. Calls `DatabaseManager.close()`, which runs `PRAGMA wal_checkpoint(TRUNCATE)` before closing the SQLite connection, flushing every uncommitted WAL frame into `studydrill.db` so backups or portable folder copies never lose recent progress.
 
 ---
 
 ## 6. Release Outputs & Checksum Verification
 
-After `python scripts/build_release.py --smoke-test` completes, `release/` contains:
+After `python scripts/build_release.py --smoke-test` completes (default `--mode onefile`), `release/` contains:
 
 ```text
 release/
-├── StudyDrill/                       # Unpacked standalone Windows distribution
-│   ├── StudyDrill.exe                # Signed-metadata native launcher (zero console)
-│   └── _internal/                    # Python runtime, PyWebView/WebView2 bindings, frontend/dist
-├── StudyDrill-v3.1.0-win64.zip       # Portable distribution archive for GitHub Releases
-└── SHA256SUMS.txt                    # Cryptographic integrity hashes
+├── StudyDrill.exe                    # Single standalone Windows executable (zero console)
+└── SHA256SUMS.txt                    # Cryptographic integrity hash for StudyDrill.exe
 ```
 
-Users or CI pipelines can verify the downloaded ZIP in PowerShell:
+> **Note:** Optional `--mode onedir`, `--mode all`, or `--engine nuitka --mode onedir` builds additionally stage `release/StudyDrill/` (`StudyDrill.exe` + `_internal/`) and `release/StudyDrill-v3.1.0-win64.zip`.
+
+Users or CI pipelines can verify the downloaded executable in PowerShell:
 
 ```powershell
-Get-FileHash .\StudyDrill-v3.1.0-win64.zip -Algorithm SHA256
+Get-FileHash .\StudyDrill.exe -Algorithm SHA256
 Get-Content .\SHA256SUMS.txt
 ```
 
@@ -147,7 +148,7 @@ Run every check before tagging a release on GitHub (`https://github.com/HmodyCod
 5. **Version & Changelog Alignment:**
    - Verify `APP_VERSION` in [`backend/config.py`](../backend/config.py), `version` in [`package.json`](../package.json) and [`frontend/package.json`](../frontend/package.json), [`CHANGELOG.md`](../CHANGELOG.md), and [`AI.md`](../AI.md) all match.
 6. **Publish GitHub Release:**
-   - Create tag `v3.1.0` on `main` and upload `release/StudyDrill-v3.1.0-win64.zip` + `release/SHA256SUMS.txt`.
+   - Create tag `v3.1.0` on `main` and upload `release/StudyDrill.exe` + `release/SHA256SUMS.txt`.
 
 ---
 

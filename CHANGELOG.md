@@ -7,7 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 - **Windows `.sdtf` File Association, Custom Icon & Read-Only `.md`/`.txt` Open-With (`backend/file_association.py`):**
-  - Registered `.sdtf` as **StudyDrill Text Format (.sdtf)** under per-user `HKCU\Software\Classes` (`StudyDrill.SDTF.1`) with a clean multi-DPI document icon (`sdtf-file.ico`, `16..256px`) persisted inside `<data_dir>/icons/` so Windows Explorer retains the icon across `--onedir` builds and relocations.
+  - Registered `.sdtf` as **StudyDrill Text Format (.sdtf)** under per-user `HKCU\Software\Classes` (`StudyDrill.SDTF.1`) with a clean multi-DPI document icon (`sdtf-file.ico`, `16..256px`) persisted inside `<data_dir>/icons/` so Windows Explorer retains the icon across single-file `StudyDrill.exe` launches and relocations.
   - Added relocation-aware OS path syncing on startup (updates `.sdtf` ProgID, `Applications\StudyDrill.exe`, `App Paths\StudyDrill.exe`, and any existing `HKCU\...\Run` entry if the app folder moves) automatically without needing a manual Settings toggle.
   - Registered StudyDrill in Windows **Open with** (`SupportedTypes` and `OpenWithProgids`) for `.txt` and `.md` without taking over their default app. Opening `.txt` or `.md` loads them strictly read-only so you can inspect SDTF content (or view syntax errors), save a `.sdtf` copy via **Save As**, or import a copy into your library without touching the original file on disk.
   - Wired cold-start CLI arguments and warm-start `SingleInstanceGuard` IPC file handoff for double-clicked `.sdtf` and "Open with" `.txt`/`.md` files.
