@@ -148,6 +148,8 @@ export interface SdtfImportResult {
   created_chapters: string[];
   created_topics: string[];
   created_questions: string[];
+  resolved_subject_id?: string | null;
+  resolved_chapter_id?: string | null;
   primers_upserted: number;
   glossary_upserted: number;
   errors: SdtfDiagnostic[];

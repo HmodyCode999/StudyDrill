@@ -305,9 +305,14 @@ export function ContentStudioView() {
         return false;
       }
 
+      const destChapterId =
+        result.created_chapters[0] ?? result.resolved_chapter_id ?? (selectedChapterId || null);
+      const destSubjectId =
+        result.created_subjects[0] ?? result.resolved_subject_id ?? (selectedSubjectId || null);
+
       await refreshCatalog();
-      if (selectedSubjectId) await loadSubjectDetail(selectedSubjectId);
-      if (selectedChapterId) await loadChapterDetail(selectedChapterId);
+      if (destSubjectId) await loadSubjectDetail(destSubjectId);
+      if (destChapterId) await loadChapterDetail(destChapterId);
 
       pushToast({
         tone: 'success',
@@ -323,15 +328,14 @@ export function ContentStudioView() {
       setUnsavedGuard(null);
       setSourceText('');
       if (!skipAutoNavigate) {
-        if (result.created_chapters[0]) {
-          const targetSub = result.created_subjects[0] ?? selectedSubjectId;
+        if (destChapterId) {
           navigate({
             view: 'chapter',
-            subjectId: targetSub || null,
-            chapterId: result.created_chapters[0],
+            subjectId: destSubjectId,
+            chapterId: destChapterId,
           });
-        } else if (result.created_subjects[0]) {
-          navigate({ view: 'subject', subjectId: result.created_subjects[0] });
+        } else if (destSubjectId) {
+          navigate({ view: 'subject', subjectId: destSubjectId });
         }
       }
       return true;

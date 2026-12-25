@@ -273,3 +273,132 @@ Tags: SYN, FIN
     assert len(qs) == 1
     assert qs[0]["payload"]["option_feedback"]["A"].startswith("Correct;")
     assert len(grepo.list_terms(chapter_id="net-ch1")) == 1
+
+
+def test_import_sdtf_bundle_never_dumps_into_trashed_chapter_and_supports_safe_restore(
+    seeded_db: DatabaseManager,
+) -> None:
+    """Re-importing a chapter whose old copy is in Trash creates a fresh active chapter."""
+    from backend.services.structure_ops import StructureOpsService
+
+    catalog = CatalogRepository(seeded_db)
+    qrepo = QuestionRepository(seeded_db)
+    ops = StructureOpsService(seeded_db)
+
+    sub = catalog.create_subject(subject_id="bd_trash_test", name="بيانات ضخمه", name_en="Big Data")
+    old_ch = catalog.create_chapter(
+        subject_id=sub["id"],
+        chapter_id="bd-ch1-repro",
+        name="مقدمة في البيانات الضخمة",
+        name_en="Intro to Big Data",
+    )
+    old_topic = catalog.create_topic(chapter_id=old_ch["id"], title="Hadoop Core", slug="hadoop-core")
+    qrepo.create_question(
+        subject_id=sub["id"],
+        chapter_id=old_ch["id"],
+        topic_id=old_topic["id"],
+        qtype="tf",
+        prompt="Legacy question kept in trashed chapter.",
+        payload={"answer": True},
+    )
+
+    # Soft-delete (move to Trash) — old chapter still holds id='bd-ch1-repro'
+    ops.trash_entity("chapter", old_ch["id"])
+    assert catalog.list_chapters(sub["id"], status="active") == []
+
+    # Re-import SDTF declaring the SAME chapter ID and topic slug into the same subject
+    bundle = """
+## Chapter: مقدمة في البيانات الضخمة | Intro to Big Data | bd-ch1-repro
+### Topic: Hadoop Core | hadoop-core
+
+In which programming language is Apache Hadoop developed?
+*A: Java
+B: Rust
+
+What are the two core components of Apache Hadoop?
+*A: HDFS and MapReduce
+B: SQL and NoSQL
+"""
+    res = import_sdtf_bundle(seeded_db, bundle, target_subject_id=sub["id"])
+    assert res["ok"] is True
+    assert len(res["created_chapters"]) == 1
+    new_cid = res["created_chapters"][0]
+    assert new_cid != old_ch["id"]
+    assert res["resolved_chapter_id"] == new_cid
+    assert res["resolved_subject_id"] == sub["id"]
+    assert len(res["created_topics"]) == 1
+    assert len(res["created_questions"]) == 2
+
+    # Active subject now cleanly shows the newly imported chapter and both questions
+    active_chapters = catalog.list_chapters(sub["id"], status="active")
+    assert [c["id"] for c in active_chapters] == [new_cid]
+    assert len(qrepo.list_questions(subject_id=sub["id"], status="active")) == 2
+
+    # Old trashed chapter remains untouched in Trash until user restores or empties Trash
+    trashed_copy = catalog.get_chapter(old_ch["id"])
+    assert trashed_copy is not None and trashed_copy["status"] == "trashed"
+
+    # Restoring old chapter safely merges its unique legacy question into the active chapter
+    restored = ops.restore_entity("chapter", old_ch["id"])
+    assert restored["duplicate_skipped"] is True
+    assert len(catalog.list_chapters(sub["id"], status="active")) == 1
+    assert len(qrepo.list_questions(subject_id=sub["id"], status="active")) == 3
+
+
+def test_import_sdtf_bundle_isolates_cross_subject_chapter_ids_and_trashed_topics(
+    seeded_db: DatabaseManager,
+) -> None:
+    """Importer must never reuse a chapter ID from another subject or a trashed topic in an active chapter."""
+    from backend.services.structure_ops import StructureOpsService
+
+    catalog = CatalogRepository(seeded_db)
+    qrepo = QuestionRepository(seeded_db)
+    ops = StructureOpsService(seeded_db)
+
+    sub_a = catalog.create_subject(subject_id="sub_iso_a", name="Networks")
+    sub_b = catalog.create_subject(subject_id="sub_iso_b", name="BigData")
+    ch_a = catalog.create_chapter(subject_id=sub_a["id"], chapter_id="shared-ch1", name="Ch 1")
+
+    # Importing shared-ch1 under sub_b must create a distinct chapter inside sub_b
+    bundle = """
+## Chapter: Big Data Ch 1 | Big Data Ch 1 | shared-ch1
+### Topic: Intro | intro-slug
+
+Q1?
+*A: Yes
+B: No
+"""
+    res_b = import_sdtf_bundle(seeded_db, bundle, target_subject_id=sub_b["id"])
+    assert res_b["ok"] is True
+    assert len(res_b["created_chapters"]) == 1
+    ch_b_id = res_b["created_chapters"][0]
+    assert ch_b_id != ch_a["id"]
+    assert res_b["resolved_subject_id"] == sub_b["id"]
+    assert len(qrepo.list_questions(chapter_id=ch_a["id"], status="active")) == 0
+    assert len(qrepo.list_questions(chapter_id=ch_b_id, status="active")) == 1
+
+    # Soft-trash the topic inside active chapter ch_b, then import another question under the same topic slug
+    old_topic_id = res_b["created_topics"][0]
+    ops.trash_entity("topic", old_topic_id)
+    assert len(qrepo.list_questions(chapter_id=ch_b_id, status="active")) == 0
+
+    bundle_more = """
+### Topic: Intro | intro-slug
+
+Q2 after topic trash?
+*A: Active
+B: Hidden
+"""
+    res_more = import_sdtf_bundle(
+        seeded_db,
+        bundle_more,
+        target_subject_id=sub_b["id"],
+        target_chapter_id=ch_b_id,
+    )
+    assert res_more["ok"] is True
+    assert len(res_more["created_topics"]) == 1
+    assert res_more["created_topics"][0] != old_topic_id
+    assert res_more["resolved_chapter_id"] == ch_b_id
+    active_qs = qrepo.list_questions(chapter_id=ch_b_id, status="active")
+    assert len(active_qs) == 1
+    assert active_qs[0]["prompt"] == "Q2 after topic trash?"

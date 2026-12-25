@@ -136,8 +136,9 @@ class CatalogRepository:
         now = _utc_now()
         with self._db.transaction() as conn:
             sid = base_sid
-            if subject_id is None and conn.execute("SELECT 1 FROM subjects WHERE id = ?;", (sid,)).fetchone() is not None:
-                sid = f"{base_sid}-{uuid.uuid4().hex[:6]}"
+            if subject_id is None:
+                while conn.execute("SELECT 1 FROM subjects WHERE id = ?;", (sid,)).fetchone() is not None:
+                    sid = f"{base_sid}-{uuid.uuid4().hex[:6]}"
             order = (
                 int(sort_order)
                 if sort_order is not None
@@ -276,8 +277,9 @@ class CatalogRepository:
 
         with self._db.transaction() as conn:
             cid = base_cid
-            if chapter_id is None and conn.execute("SELECT 1 FROM chapters WHERE id = ?;", (cid,)).fetchone() is not None:
-                cid = f"{base_cid}-{uuid.uuid4().hex[:6]}"
+            if chapter_id is None:
+                while conn.execute("SELECT 1 FROM chapters WHERE id = ?;", (cid,)).fetchone() is not None:
+                    cid = f"{base_cid}-{uuid.uuid4().hex[:6]}"
             order = (
                 int(sort_order)
                 if sort_order is not None
@@ -440,6 +442,8 @@ class CatalogRepository:
                 candidate = resolved_slug
                 exists = conn.execute("SELECT 1 FROM topics WHERE id = ?;", (candidate,)).fetchone()
                 tid = f"{chapter_id}:{resolved_slug}" if exists is not None else candidate
+                while conn.execute("SELECT 1 FROM topics WHERE id = ?;", (tid,)).fetchone() is not None:
+                    tid = f"{chapter_id}:{resolved_slug}-{uuid.uuid4().hex[:6]}"
 
             order = (
                 int(sort_order)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
@@ -728,6 +729,8 @@ def import_sdtf_bundle(
             "created_chapters": [],
             "created_topics": [],
             "created_questions": [],
+            "resolved_subject_id": None,
+            "resolved_chapter_id": None,
             "primers_upserted": 0,
             "glossary_upserted": 0,
             "errors": parsed["errors"],
@@ -742,22 +745,23 @@ def import_sdtf_bundle(
     glossary_upserted = 0
 
     with db.transaction():
-        # Resolve or create subjects
+        # Resolve or create active subjects (never silently dump into trashed/archived subjects)
         subject_map: dict[str, str] = {}
         active_subject_id = target_subject_id
         for sub in parsed["subjects"]:
             existing = catalog.get_subject(sub["id"])
-            if existing is None:
+            if existing is not None and existing["status"] == "active":
+                sid = existing["id"]
+            else:
+                preferred_sid = sub["id"] if existing is None else None
                 created_s = catalog.create_subject(
-                    subject_id=sub["id"],
+                    subject_id=preferred_sid,
                     name=sub["name"],
                     name_en=sub.get("name_en", ""),
                     code=sub.get("code", ""),
                 )
                 created_subjects.append(created_s["id"])
                 sid = created_s["id"]
-            else:
-                sid = existing["id"]
             subject_map[sub["id"]] = sid
             if active_subject_id is None:
                 active_subject_id = sid
@@ -788,7 +792,7 @@ def import_sdtf_bundle(
             created_subjects.append(created_general["id"])
             return str(created_general["id"])
 
-        # Resolve or create chapters
+        # Resolve or create active chapters (never reuse trashed/archived or cross-subject chapters)
         chapter_map: dict[str, str] = {}
         active_chapter_id = target_chapter_id
         for ch_decl in parsed["chapters"]:
@@ -797,17 +801,24 @@ def import_sdtf_bundle(
                 sid = _ensure_general_subject()
                 active_subject_id = sid
             existing_ch = catalog.get_chapter(ch_decl["id"])
-            if existing_ch is None:
+            can_reuse_chapter = (
+                existing_ch is not None
+                and existing_ch["status"] == "active"
+                and existing_ch["subject_id"] == sid
+            )
+            if can_reuse_chapter:
+                assert existing_ch is not None
+                cid = existing_ch["id"]
+            else:
+                preferred_cid = ch_decl["id"] if existing_ch is None else None
                 created_c = catalog.create_chapter(
                     subject_id=sid,
-                    chapter_id=ch_decl["id"],
+                    chapter_id=preferred_cid,
                     name=ch_decl["name"],
                     name_en=ch_decl.get("name_en", ""),
                 )
                 created_chapters.append(created_c["id"])
                 cid = created_c["id"]
-            else:
-                cid = existing_ch["id"]
             chapter_map[ch_decl["id"]] = cid
             if active_chapter_id is None:
                 active_chapter_id = cid
@@ -827,23 +838,27 @@ def import_sdtf_bundle(
             created_chapters.append(created_auto_ch["id"])
             active_chapter_id = created_auto_ch["id"]
 
-        # Resolve or create topics and primers
+        # Resolve or create active topics and primers (never dump into trashed/archived topics)
         topic_map: dict[tuple[str, str], str] = {}
         for t_decl in parsed["topics"]:
             cid = chapter_map.get(t_decl["chapter_id"]) if t_decl.get("chapter_id") else active_chapter_id
             if not cid:
                 raise ValueError("Topic header has no resolvable chapter")
             existing_t = catalog.get_topic_by_slug(cid, t_decl["slug"])
-            if existing_t is None:
+            if existing_t is not None and existing_t["status"] == "active":
+                tid = existing_t["id"]
+            else:
+                resolved_slug = t_decl["slug"]
+                if existing_t is not None:
+                    while catalog.get_topic_by_slug(cid, resolved_slug) is not None:
+                        resolved_slug = f"{t_decl['slug']}-{uuid.uuid4().hex[:6]}"
                 created_t = catalog.create_topic(
                     chapter_id=cid,
                     title=t_decl["title"],
-                    slug=t_decl["slug"],
+                    slug=resolved_slug,
                 )
                 created_topics.append(created_t["id"])
                 tid = created_t["id"]
-            else:
-                tid = existing_t["id"]
             topic_map[(cid, t_decl["slug"])] = tid
             if t_decl.get("primer") is not None:
                 grepo.upsert_primer(
@@ -870,7 +885,11 @@ def import_sdtf_bundle(
                 g_tid = topic_map.get((cid, g_decl["topic_slug"]))
                 if g_tid is None:
                     found_t = catalog.get_topic_by_slug(cid, g_decl["topic_slug"])
-                    g_tid = found_t["id"] if found_t else target_topic_id
+                    g_tid = (
+                        found_t["id"]
+                        if found_t is not None and found_t["status"] == "active"
+                        else target_topic_id
+                    )
             grepo.upsert_term(
                 subject_id=_chapter_subject(cid),
                 chapter_id=cid,
@@ -893,7 +912,11 @@ def import_sdtf_bundle(
                 q_tid = topic_map.get((cid, q_decl["topic_slug"]))
                 if q_tid is None:
                     found_t = catalog.get_topic_by_slug(cid, q_decl["topic_slug"])
-                    q_tid = found_t["id"] if found_t else target_topic_id
+                    q_tid = (
+                        found_t["id"]
+                        if found_t is not None and found_t["status"] == "active"
+                        else target_topic_id
+                    )
 
             safe_qid = (
                 q_decl["id"]
@@ -916,6 +939,12 @@ def import_sdtf_bundle(
             )
             created_questions.append(created_q["id"])
 
+        resolved_subject_id = (
+            _chapter_subject(active_chapter_id)
+            if active_chapter_id is not None
+            else active_subject_id
+        )
+
     return {
         "ok": True,
         "source_format": parsed["source_format"],
@@ -923,6 +952,8 @@ def import_sdtf_bundle(
         "created_chapters": created_chapters,
         "created_topics": created_topics,
         "created_questions": created_questions,
+        "resolved_subject_id": resolved_subject_id,
+        "resolved_chapter_id": active_chapter_id,
         "primers_upserted": primers_upserted,
         "glossary_upserted": glossary_upserted,
         "errors": [],
