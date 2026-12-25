@@ -1,3 +1,4 @@
+import { DragonBanner, getStreakTier, StudyDrillFlame } from '@/components/brand';
 import {
   Badge,
   BidiText,
@@ -22,6 +23,7 @@ import {
 import { useI18n } from '@/engine/i18n';
 import { OPTION_LETTERS } from '@/engine/sdtf';
 import { cn } from '@/engine/theme';
+import { useUIStore } from '@/stores';
 import type {
   McqPayload,
   MockExam,
@@ -149,6 +151,8 @@ export function MockResultsPanel({
   onBackToSubject,
 }: MockResultsPanelProps) {
   const { t, isRTL } = useI18n();
+  const heraldicThemeEnabled = useUIStore((s) => s.heraldicThemeEnabled);
+  const visualEffectsEnabled = useUIStore((s) => s.visualEffectsEnabled);
   const uiDir = isRTL ? 'rtl' : 'ltr';
 
   const topicRows = Object.entries(
@@ -179,6 +183,29 @@ export function MockResultsPanel({
   );
   const missedCount = completedExam.results.filter((r) => r.is_correct === false).length;
   const scorePct = Math.round(completedExam.score_percent);
+  const bannerWind = scorePct >= 85 ? 'gust' : scorePct >= 50 ? 'breeze' : 'calm';
+
+  // Trailing consecutive correct streak held when submitting the exam
+  let endingStreak = 0;
+  for (let i = completedExam.results.length - 1; i >= 0; i -= 1) {
+    const r = completedExam.results[i];
+    if (r?.is_correct && !r.skipped) {
+      endingStreak += 1;
+    } else {
+      break;
+    }
+  }
+  const endingTier = getStreakTier(endingStreak);
+  const endingTierLabel =
+    endingTier === 4
+      ? t('session.streakTier4Tag')
+      : endingTier === 3
+        ? t('session.streakTier3Tag')
+        : endingTier === 2
+          ? t('session.streakTier2Tag')
+          : endingTier === 1
+            ? t('session.streakTier1Tag')
+            : t('session.streakTier0Tag');
 
   return (
     <div className="mx-auto w-full max-w-7xl space-y-5 px-4 py-6 sm:px-6 lg:px-8">
@@ -186,9 +213,12 @@ export function MockResultsPanel({
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
         <DoubleBezelPlate
           padding="lg"
-          className={topicRows.length > 0 ? 'lg:col-span-4' : 'lg:col-span-12'}
+          className={cn(
+            topicRows.length > 0 ? 'lg:col-span-4' : 'lg:col-span-12',
+            heraldicThemeEnabled && 'sd-heraldic-plate relative overflow-hidden'
+          )}
         >
-          <div className="space-y-5 text-start">
+          <div className="relative z-10 space-y-5 text-start">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <Badge tone="accent">
@@ -203,18 +233,89 @@ export function MockResultsPanel({
                   {t('mock.elapsedDuration', { clock: formatClock(completedExam.elapsed_sec) })}
                 </div>
               </div>
-              <div
-                className={cn(
-                  'shrink-0 font-mono text-4xl font-bold tabular-nums',
-                  scorePct >= 75
-                    ? 'text-success'
-                    : scorePct >= 50
-                      ? 'text-warning'
-                      : 'text-danger'
-                )}
-              >
-                {scorePct}%
+              <div className="flex shrink-0 items-center gap-2">
+                <div className="relative">
+                  {heraldicThemeEnabled && scorePct >= 50 ? (
+                    <span className="sd-results-victory-glow" aria-hidden="true" />
+                  ) : null}
+                  <div
+                    className={cn(
+                      'relative z-10 font-mono text-4xl font-bold tabular-nums',
+                      scorePct >= 75
+                        ? 'text-success'
+                        : scorePct >= 50
+                          ? 'text-warning'
+                          : 'text-danger'
+                    )}
+                  >
+                    {scorePct}%
+                  </div>
+                </div>
+                {heraldicThemeEnabled ? (
+                  <div
+                    data-testid="mock-results-heraldic-banner"
+                    dir="ltr"
+                    aria-hidden="true"
+                    className="pointer-events-none -my-5 hidden shrink-0 select-none sm:block"
+                  >
+                    <DragonBanner
+                      height={118}
+                      animated={visualEffectsEnabled}
+                      initialWind={bannerWind}
+                      interactive={false}
+                      planted
+                    />
+                  </div>
+                ) : null}
               </div>
+            </div>
+
+            {/* Earned Finishing Streak Row on Mock Results */}
+            <div
+              data-testid="mock-ending-streak"
+              data-ending-streak={endingStreak}
+              className={cn(
+                'flex items-center justify-between gap-2.5 rounded-[11px] border px-3 py-2',
+                endingStreak >= 5
+                  ? endingTier >= 3
+                    ? 'border-emerald-500/35 bg-emerald-500/[0.07]'
+                    : 'border-amber-500/35 bg-amber-500/[0.07]'
+                  : 'border-hairline bg-surface-subtle/60'
+              )}
+            >
+              <div className="flex min-w-0 items-center gap-2.5">
+                <StudyDrillFlame
+                  height={endingStreak >= 5 ? 26 : 21}
+                  tier={endingTier}
+                  live={visualEffectsEnabled && endingStreak >= 3}
+                  showEmbers={visualEffectsEnabled && endingStreak >= 5}
+                  className={cn('shrink-0', endingStreak < 3 && 'opacity-50')}
+                />
+                <div className="min-w-0">
+                  <div className="text-[10.5px] font-semibold text-ink-muted">
+                    {t('mock.endingStreakTitle')}
+                  </div>
+                  <div className="truncate text-xs font-bold text-ink">
+                    {endingStreak >= 3
+                      ? t('mock.endingStreakEarned', {
+                          count: endingStreak,
+                          tier: endingTierLabel,
+                        })
+                      : t('mock.endingStreakNone')}
+                  </div>
+                </div>
+              </div>
+              {endingStreak >= 3 ? (
+                <span
+                  dir="ltr"
+                  className={cn(
+                    'shrink-0 font-mono text-base font-black tabular-nums',
+                    endingTier >= 3 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'
+                  )}
+                >
+                  ×{endingStreak}
+                </span>
+              ) : null}
             </div>
 
             <div className="flex flex-wrap items-center gap-2 border-t border-hairline pt-4">

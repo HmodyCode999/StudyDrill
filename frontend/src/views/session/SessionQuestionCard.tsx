@@ -1,3 +1,4 @@
+import { getStreakTier, StreakHearthFrame, StudyDrillFlame } from '@/components/brand';
 import { QuestionInteractiveBody } from '@/components/drill';
 import {
   StreakBadgeInteractive,
@@ -14,7 +15,6 @@ import {
   IconBook,
   IconCheckCircle,
   IconClose,
-  IconEdit,
   IconFlag,
   IconKeyboard,
   IconLightbulb,
@@ -98,7 +98,6 @@ export function SessionQuestionCard({
   onPrimerOpenChange,
   onToggleStar,
   onToggleFlag,
-  onOpenEdit,
   onToggleHint,
   onToggleUnsure,
   onSubmitResponse,
@@ -111,6 +110,7 @@ export function SessionQuestionCard({
   const soundEnabled = useUIStore((s) => s.soundEnabled);
   const toggleSoundEnabled = useUIStore((s) => s.toggleSoundEnabled);
   const visualEffectsEnabled = useUIStore((s) => s.visualEffectsEnabled);
+  const heraldicThemeEnabled = useUIStore((s) => s.heraldicThemeEnabled);
 
   const uiDir = isRTL ? 'rtl' : 'ltr';
   const promptDir = detectDir(currentQuestion.prompt, uiDir);
@@ -126,7 +126,7 @@ export function SessionQuestionCard({
       : null);
   const showMilestone = Boolean(visualEffectsEnabled && activeMilestone);
   const showBreak = Boolean(
-    visualEffectsEnabled && streakBreakSignal && streakBreakSignal.lostStreak >= 2
+    visualEffectsEnabled && streakBreakSignal && streakBreakSignal.lostStreak >= 3
   );
   const cardFxClass =
     visualEffectsEnabled && feedback && answerOutcome
@@ -240,12 +240,49 @@ export function SessionQuestionCard({
         </div>
       </header>
 
-      {/* Fixed top-anchored grounded reading stage: spacious card, zero vertical jump */}
-      <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col px-4 pt-6 pb-28 sm:px-6 sm:pt-8 lg:px-8">
+      {/* Outer viewport heraldic flank watermarks + living streak fire arena (keeps question card 100% clean) */}
+      {heraldicThemeEnabled ? (
+        <StreakHearthFrame
+          streak={sessionStreak}
+          animated={visualEffectsEnabled}
+          breakNonce={streakBreakSignal?.nonce ?? 0}
+          lostStreak={streakBreakSignal?.lostStreak ?? 0}
+        />
+      ) : sessionStreak >= 1 ? (
+        /* Classic Mode: Quiet minimalist living 5-tier Streak Flame Pillar in the wide outer right margin */
         <div
-          key={answerOutcome ? `qcard-${currentQuestion.id}-${answerOutcome.nonce}` : currentQuestion.id}
+          aria-hidden="true"
+          dir="ltr"
+          className="pointer-events-none fixed right-7 bottom-12 z-0 hidden flex-col items-center gap-1.5 select-none xl:flex"
+        >
+          <div className="relative flex flex-col items-center">
+            <span
+              className={cn(
+                'sd-beacon-streak-halo pointer-events-none absolute bottom-0 h-20 w-20 rounded-full blur-xl',
+                `sd-beacon-streak-halo--t${getStreakTier(sessionStreak)}`
+              )}
+            />
+            <StudyDrillFlame
+              height={78 + getStreakTier(sessionStreak) * 7}
+              tier={getStreakTier(sessionStreak)}
+              live={visualEffectsEnabled}
+              showEmbers={visualEffectsEnabled && getStreakTier(sessionStreak) >= 1}
+              className="relative z-10 opacity-90"
+            />
+          </div>
+          <span className="rounded-full border border-hairline bg-surface-card/80 px-2.5 py-0.5 font-mono text-xs font-extrabold tabular-nums text-ink-secondary shadow-xs backdrop-blur-xs">
+            {sessionStreak}×
+          </span>
+        </div>
+      ) : null}
+
+      {/* Fixed top-anchored grounded reading stage: spacious clean card, zero vertical jump */}
+      <main className="relative z-10 mx-auto flex w-full max-w-4xl flex-1 flex-col px-4 pt-6 pb-28 sm:px-6 sm:pt-8 lg:px-8">
+        <div
+          key={currentQuestion.id}
           className={cn(
-            'rounded-[16px] border border-hairline bg-surface-card p-5 transition-colors sm:p-8',
+            'relative overflow-hidden rounded-[16px] border border-hairline bg-surface-card p-5 transition-colors sm:p-8',
+            heraldicThemeEnabled && 'sd-heraldic-plate',
             cardFxClass
           )}
         >
@@ -332,32 +369,6 @@ export function SessionQuestionCard({
               >
                 <IconStar size={18} filled={currentQuestion.is_starred} />
               </button>
-
-              <button
-                type="button"
-                aria-label={t('session.flagAria')}
-                aria-pressed={currentQuestion.is_flagged}
-                title={t('session.flagTitle')}
-                onClick={onToggleFlag}
-                className={cn(
-                  'inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-[10px] transition-colors focus-visible:outline-2 focus-visible:outline-accent',
-                  currentQuestion.is_flagged
-                    ? 'bg-danger/14 text-danger'
-                    : 'text-ink-muted hover:bg-surface-subtle hover:text-ink'
-                )}
-              >
-                <IconFlag size={18} filled={currentQuestion.is_flagged} />
-              </button>
-
-              <button
-                type="button"
-                aria-label={t('session.editAria')}
-                title={t('session.editTitle')}
-                onClick={onOpenEdit}
-                className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-[10px] text-ink-muted transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
-              >
-                <IconEdit size={17} />
-              </button>
             </div>
           </div>
 
@@ -381,6 +392,7 @@ export function SessionQuestionCard({
             submittedResponse={feedback?.response ?? null}
             onSubmit={onSubmitResponse}
             shortcutsDisabled={editOpen || primerOpen}
+            shuffleSeed={String(drillState.startedAtMs)}
           />
           </div>
         </div>
@@ -411,9 +423,6 @@ export function SessionQuestionCard({
             <span className="rounded-full bg-surface-subtle px-2.5 py-1">
               {t('session.legendFlag')}
             </span>
-            <span className="rounded-full bg-surface-subtle px-2.5 py-1">
-              {t('session.legendEdit')}
-            </span>
             {currentQuestion.hint ? (
               <span className="rounded-full bg-surface-subtle px-2.5 py-1">
                 {t('session.legendHint')}
@@ -423,19 +432,30 @@ export function SessionQuestionCard({
         ) : null}
       </main>
 
-      {/* Quiet Corner Keyboard Shortcuts Trigger (Press ? or click) */}
-      <div
-        className={cn(
-          'fixed end-5 z-[var(--z-sticky)] transition-[bottom] duration-200',
-          feedback ? 'bottom-20' : 'bottom-5'
-        )}
-      >
+      {/* Quiet Corner Tools: Flag for review + Keyboard Shortcuts (anchored steadily at bottom-5) */}
+      <div className="fixed end-5 bottom-5 z-[var(--z-sticky)] flex items-center gap-2">
+        <button
+          type="button"
+          aria-label={t('session.flagAria')}
+          aria-pressed={currentQuestion.is_flagged}
+          title={t('session.flagTitle')}
+          onClick={onToggleFlag}
+          className={cn(
+            'inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border shadow-sm transition-colors focus-visible:outline-2 focus-visible:outline-accent',
+            currentQuestion.is_flagged
+              ? 'border-danger/50 bg-danger/15 text-danger'
+              : 'border-hairline bg-surface-card text-ink-muted hover:border-control hover:text-ink'
+          )}
+        >
+          <IconFlag size={16} filled={currentQuestion.is_flagged} />
+        </button>
+
         <PopoverRoot open={shortcutsOpen} onOpenChange={onShortcutsOpenChange}>
           <PopoverTrigger asChild>
             <button
               type="button"
               aria-label={t('session.shortcutsBtnAria')}
-              title={`${t('session.shortcutsBtnAria')} (?)`}
+              title={t('session.shortcutsBtnAria')}
               className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-hairline bg-surface-card text-ink-muted shadow-sm transition-colors hover:border-control hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
             >
               <IconKeyboard size={17} />
@@ -446,13 +466,12 @@ export function SessionQuestionCard({
               <span className="text-xs font-semibold text-ink">
                 {t('session.shortcutsPopoverTitle')}
               </span>
-              <Kbd>?</Kbd>
             </div>
 
             <ul className="mt-2.5 space-y-1.5 text-xs text-ink-secondary">
               <li className="flex items-center justify-between gap-2">
                 <span>{t('help.shortcutAnswer')}</span>
-                <Kbd>1–4 / T-F</Kbd>
+                <Kbd>1–4</Kbd>
               </li>
               <li className="flex items-center justify-between gap-2">
                 <span>{t('session.unsureLabel')}</span>
@@ -469,10 +488,6 @@ export function SessionQuestionCard({
               <li className="flex items-center justify-between gap-2">
                 <span>{t('session.flagTitle').replace(' (G)', '')}</span>
                 <Kbd>G</Kbd>
-              </li>
-              <li className="flex items-center justify-between gap-2">
-                <span>{t('session.editTitle').replace(' (E)', '')}</span>
-                <Kbd>E</Kbd>
               </li>
               <li className="flex items-center justify-between gap-2">
                 <span>{t('session.shortcutNextKey')}</span>
@@ -493,20 +508,18 @@ export function SessionQuestionCard({
         </PopoverRoot>
       </div>
 
-      {/* Fixed action bar: Advance button stays reachable without scrolling */}
+      {/* Floating Advance Button: hovers cleanly above the arena without shifting footer or flames */}
       {feedback ? (
-        <div className="sd-anim-fade fixed inset-x-0 bottom-0 z-[var(--z-sticky)] border-t border-hairline bg-surface-card px-4 py-3 sm:px-6">
-          <div className="mx-auto max-w-4xl">
-            <Button
-              variant="primary"
-              size="lg"
-              className="w-full"
-              trailingIcon={showKeyboardHints ? <Kbd>Enter</Kbd> : undefined}
-              onClick={onAdvance}
-            >
-              {isLastQuestion ? t('session.resultsLabel') : t('session.nextLabel')}
-            </Button>
-          </div>
+        <div className="sd-anim-fade pointer-events-none fixed inset-x-0 bottom-5 z-[var(--z-sticky)] flex justify-center px-4 sm:px-6">
+          <Button
+            variant="primary"
+            size="lg"
+            className="pointer-events-auto w-full max-w-lg shadow-xl ring-1 ring-white/15"
+            trailingIcon={showKeyboardHints ? <Kbd>Enter</Kbd> : undefined}
+            onClick={onAdvance}
+          >
+            {isLastQuestion ? t('session.resultsLabel') : t('session.nextLabel')}
+          </Button>
         </div>
       ) : null}
 

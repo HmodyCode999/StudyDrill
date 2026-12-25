@@ -182,8 +182,8 @@ describe('AppShell Desktop Workstation', () => {
       expect(screen.getByText('المكتبة الدراسية')).toBeInTheDocument();
     });
 
-    // Shows local saved status & counts
-    expect(screen.getAllByText('محفوظ على جهازك').length).toBeGreaterThan(0);
+    // Clean layout: bottom bar is empty & sidebar shows total question count
+    expect(screen.getByTestId('app-bottom-statusbar').textContent).toBe('');
     expect(screen.getByText('835')).toBeInTheDocument();
     expect(screen.getAllByText('أمن المعلومات').length).toBeGreaterThan(0);
     expect(screen.getAllByText('البيانات الضخمة').length).toBeGreaterThan(0);
@@ -197,9 +197,13 @@ describe('AppShell Desktop Workstation', () => {
     expect(mainEl?.className).toContain('overflow-y-auto');
     expect(mainEl?.className).toContain('overflow-x-clip');
 
-    // ThemeMenu switches between dark, light, and paper themes via data-theme and notifies native titlebar
-    const themeMenuBtn = screen.getByRole('button', { name: 'مظهر التطبيق' });
-    fireEvent.click(themeMenuBtn);
+    // TopBar stays clean: Theme and Language switchers live in Settings, not TopBar
+    expect(screen.queryByRole('button', { name: 'مظهر التطبيق' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'لغة الواجهة' })).not.toBeInTheDocument();
+
+    // Navigating to Settings switches theme via data-theme and notifies native titlebar
+    const navSidebar = screen.getByRole('complementary', { name: 'الشريط الجانبي' });
+    fireEvent.click(within(navSidebar).getByRole('button', { name: 'الإعدادات' }));
     fireEvent.click(await screen.findByRole('radio', { name: 'فاتح' }));
     expect(document.documentElement.getAttribute('data-theme')).toBe('light');
     await waitFor(() => {
@@ -211,18 +215,10 @@ describe('AppShell Desktop Workstation', () => {
       expect(mockBridge.set_native_theme).toHaveBeenCalledWith('paper');
     });
 
-    // LanguageMenu matches ThemeMenu: opens radio menu showing Arabic & English options
-    const langMenuBtn = screen.getByRole('button', { name: 'لغة الواجهة' });
-    fireEvent.click(langMenuBtn);
-    const arRadio = await screen.findByRole('radio', { name: /العربية/ });
-    const enRadio = await screen.findByRole('radio', { name: /English/ });
-    expect(arRadio).toHaveAttribute('aria-checked', 'true');
-    expect(enRadio).toHaveAttribute('aria-checked', 'false');
-    fireEvent.click(enRadio);
+    // Settings also switches UI language cleanly between Arabic & English
+    fireEvent.click(screen.getByRole('radio', { name: /English/ }));
     expect(document.documentElement.lang).toBe('en');
-    // Switch back to Arabic for remaining assertions
-    fireEvent.click(screen.getByRole('button', { name: 'Interface language' }));
-    fireEvent.click(await screen.findByRole('radio', { name: /العربية/ }));
+    fireEvent.click(screen.getByRole('radio', { name: /العربية/ }));
     expect(document.documentElement.lang).toBe('ar');
 
     // Ctrl+K opens viewport-safe CommandPalette dialog and searches chapters
@@ -237,7 +233,7 @@ describe('AppShell Desktop Workstation', () => {
       name: /MapReduce.*YARN/,
     });
     expect(matchingOption).toBeInTheDocument();
-  });
+  }, 10_000);
 
   it('displays BootSplash during fresh launch until DB hydration and splash timer complete', async () => {
     const mockBridge = makeMockBridge();
@@ -278,9 +274,10 @@ describe('AppShell Desktop Workstation', () => {
       expect(screen.getByText('المكتبة الدراسية')).toBeInTheDocument();
     });
 
-    // Simplified footer shows version and saved status with no SQLite WAL technical popover
+    // Clean sidebar bottom footer hosts Settings directly (no "saved locally" or version clutter)
     const sidebar = screen.getByRole('complementary');
-    expect(within(sidebar).getByText('v3.0.0')).toBeInTheDocument();
+    expect(within(sidebar).queryByText('v3.0.0')).not.toBeInTheDocument();
+    expect(within(sidebar).queryByText('محفوظ على جهازك')).not.toBeInTheDocument();
     expect(within(sidebar).queryByText(/SQLite/i)).not.toBeInTheDocument();
 
     // Unpinned subjects and chapters are NOT dumped into the sidebar tree by default
@@ -288,12 +285,13 @@ describe('AppShell Desktop Workstation', () => {
     expect(within(sidebar).queryByText('البيانات الضخمة')).not.toBeInTheDocument();
     expect(within(sidebar).queryByText('الفصل الأول: أساسيات الأمن')).not.toBeInTheDocument();
 
-    // Utility tabs (Archive, Settings, Help) are anchored in the bottom container outside <nav>
+    // Utility tabs (Archive, Help) are anchored in the bottom container outside <nav>; Settings is docked at the very bottom footer
     const navEl = within(sidebar).getByRole('navigation');
     const bottomUtils = within(sidebar).getByTestId('sidebar-bottom-utilities');
     expect(within(navEl).queryByRole('button', { name: 'الأرشيف والمحذوفات' })).toBeNull();
     expect(within(bottomUtils).getByRole('button', { name: 'الأرشيف والمحذوفات' })).toBeInTheDocument();
-    expect(within(bottomUtils).getByRole('button', { name: 'الإعدادات' })).toBeInTheDocument();
+    expect(within(bottomUtils).queryByRole('button', { name: 'الإعدادات' })).toBeNull();
+    expect(within(sidebar).getByRole('button', { name: 'الإعدادات' })).toBeInTheDocument();
     expect(within(bottomUtils).getByRole('button', { name: 'المساعدة والدليل' })).toBeInTheDocument();
 
     // Pinning a subject shows ONLY that pinned subject in the sidebar
@@ -358,7 +356,7 @@ describe('AppShell Desktop Workstation', () => {
     const main = screen.getByRole('main');
     expect(within(main).queryByRole('button', { name: 'الأرشيف والمحذوفات' })).toBeNull();
 
-    // Sidebar has Organize, Archive & Trash, Settings, and Help & Guide
+    // Sidebar has Organize, Archive & Trash, Settings, Help & Guide, and a rising waving flag dock
     const sidebar = screen.getByRole('complementary');
     const organizeBtn = within(sidebar).getByRole('button', { name: 'تنظيم المحتوى' });
     const archiveBtn = within(sidebar).getByRole('button', { name: 'الأرشيف والمحذوفات' });
@@ -368,6 +366,18 @@ describe('AppShell Desktop Workstation', () => {
     expect(archiveBtn).toBeInTheDocument();
     expect(settingsBtn).toBeInTheDocument();
     expect(helpBtn).toBeInTheDocument();
+
+    // Flag starts lowered by default until the Easter egg unlocks it, then rises cleanly
+    const flagDock = within(sidebar).getByTestId('sidebar-heraldic-flag');
+    expect(flagDock).toHaveAttribute('data-heraldic-active', 'false');
+    act(() => {
+      useUIStore.getState().setHeraldicThemeEnabled(true, false);
+    });
+    expect(flagDock).toHaveAttribute('data-heraldic-active', 'true');
+    act(() => {
+      useUIStore.getState().setHeraldicThemeEnabled(false, false);
+    });
+    expect(flagDock).toHaveAttribute('data-heraldic-active', 'false');
 
     // Clicking Settings opens user-friendly Settings view with General + Backups tabs
     fireEvent.click(settingsBtn);

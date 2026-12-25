@@ -90,6 +90,7 @@ export const catalogService = {
     chapterId?: string | null,
     topicId?: string | null
   ) => bridge.getMasterySummary(subjectId, chapterId, topicId),
+  getStudyAnalytics: (dailyGoal = 5) => bridge.getStudyAnalytics(dailyGoal),
   getProgressMap: (questionIds?: string[] | null) => bridge.getProgressMap(questionIds),
 
   // Structural Ops
@@ -112,6 +113,11 @@ export const catalogService = {
     targetTopicId: string,
     archiveSources = true
   ) => bridge.mergeTopics(sourceTopicIds, targetTopicId, archiveSources),
+  moveChapter: (
+    chapterId: string,
+    targetSubjectId: string,
+    createSnapshot = true
+  ) => bridge.moveChapter(chapterId, targetSubjectId, createSnapshot),
   bulkMoveQuestions: (
     questionIds: string[],
     targetChapterId: string,

@@ -74,6 +74,19 @@
     "whyWrongAria": "لماذا هذا الاختيار خاطئ؟",
     "whyWrongTitle": "سبب استبعاد هذا الاختيار",
     "correctReasonTitle": "سبب الإجابة الصحيحة",
-    "loadingLabel": "جاري التحميل..."
+    "loadingLabel": "جاري التحميل...",
+    "briefingPaceTitle": "وتيرة الوقت المتوقعة",
+    "briefingPaceValue": "{mins} د / سؤال",
+    "briefingPaceUntimed": "وقت مفتوح بحريتك",
+    "briefingPaceSub": "حفظ تلقائي لتقدمك كل 5 ثوانٍ",
+    "briefingScopeTitle": "تغطية الأسئلة المختارة",
+    "briefingScopeValue": "{selected} من {total} فصل",
+    "briefingScopeSub": "{picked} سؤال من أصل {pool} متاح",
+    "briefingRulesTitle": "نظام الامتحان التجريبي",
+    "briefingRulesValue": "تصحيح فوري بعد التسليم",
+    "briefingRulesSub": "علّم الأسئلة بـ G وتنقل بالأسهم بحرية",
+    "endingStreakTitle": "سلسلة الختام",
+    "endingStreakEarned": "{count} متتالية · {tier}",
+    "endingStreakNone": "بدون سلسلة عند التسليم"
   }
 }

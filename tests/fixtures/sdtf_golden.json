@@ -439,6 +439,134 @@
           }
         ]
       }
+    },
+    {
+      "id": "ide_spans_option_star_and_delimiter",
+      "description": "Verifies 100% Python/TypeScript span parity (column, end_column, category, offending_text) for malformed star spacing and option delimiter.",
+      "input": "Which protocol is reliable?\nA) UDP\n* B: TCP",
+      "expected": {
+        "source_format": "sdtf",
+        "valid": false,
+        "errors": [
+          {
+            "code": "MALFORMED_OPTION_DELIMITER",
+            "line": 2,
+            "column": 1,
+            "end_column": 3,
+            "category": "syntax",
+            "offending_text": "A)"
+          },
+          {
+            "code": "MALFORMED_OPTION_STAR",
+            "line": 3,
+            "column": 1,
+            "end_column": 5,
+            "category": "syntax",
+            "offending_text": "* B:"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ide_spans_headers_and_directives",
+      "description": "Verifies 100% span parity for missing-# headers, unknown # headers, empty directives, and malformed directives.",
+      "input": "Subject: Missing Hash\n#### Unknown Heading\n### Topic: Valid Topic | valid-topic\nSummary:\nCompare: TCP vs UDP without pipe\n\nPrompt text?\n*A: Yes\nB: No\nRef:\nHint = bad separator",
+      "expected": {
+        "source_format": "sdtf",
+        "valid": false,
+        "errors": [
+          {
+            "code": "MALFORMED_HEADER",
+            "line": 1,
+            "column": 1,
+            "category": "structure"
+          },
+          {
+            "code": "UNKNOWN_HEADER_SYNTAX",
+            "line": 2,
+            "column": 1,
+            "category": "structure"
+          },
+          {
+            "code": "EMPTY_DIRECTIVE_VALUE",
+            "line": 4,
+            "column": 1,
+            "category": "directive"
+          },
+          {
+            "code": "EMPTY_DIRECTIVE_VALUE",
+            "line": 10,
+            "column": 1,
+            "category": "directive"
+          },
+          {
+            "code": "MALFORMED_DIRECTIVE",
+            "line": 11,
+            "column": 1,
+            "category": "directive"
+          }
+        ],
+        "warnings": [
+          {
+            "code": "MALFORMED_COMPARE_DIRECTIVE",
+            "line": 5,
+            "column": 1,
+            "category": "directive"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ide_spans_out_of_range_and_empty_feedback",
+      "description": "Verifies 100% span parity for OPTION_LETTER_OUT_OF_RANGE, EMPTY_FEEDBACK_TEXT, and MALFORMED_ID_TAG.",
+      "input": "[@id: unclosed-id\nWhich letter fails?\n*A: Valid\na:\nI: Out of range",
+      "expected": {
+        "source_format": "sdtf",
+        "valid": false,
+        "errors": [
+          {
+            "code": "MALFORMED_ID_TAG",
+            "line": 1,
+            "column": 1,
+            "category": "syntax"
+          },
+          {
+            "code": "EMPTY_FEEDBACK_TEXT",
+            "line": 4,
+            "column": 1,
+            "category": "syntax"
+          },
+          {
+            "code": "OPTION_LETTER_OUT_OF_RANGE",
+            "line": 5,
+            "column": 1,
+            "category": "syntax"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ide_spans_order_delimiter_and_empty_bullet",
+      "description": "Verifies 100% span parity for MALFORMED_ORDER_DELIMITER and EMPTY_BULLET_TEXT.",
+      "input": "Order these:\n1. First step\n2: Second step\n\nFlashcard:\n- Valid point\n- ",
+      "expected": {
+        "source_format": "sdtf",
+        "valid": false,
+        "errors": [
+          {
+            "code": "MALFORMED_ORDER_DELIMITER",
+            "line": 2,
+            "column": 1,
+            "category": "syntax"
+          },
+          {
+            "code": "EMPTY_BULLET_TEXT",
+            "line": 7,
+            "column": 1,
+            "category": "syntax"
+          }
+        ]
+      }
     }
   ]
 }

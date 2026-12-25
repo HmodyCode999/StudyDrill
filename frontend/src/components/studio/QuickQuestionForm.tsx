@@ -29,6 +29,8 @@ export interface QuickQuestionFormProps {
   chapterId: string;
   topics: TopicWithDetails[];
   defaultTopicId?: string | null;
+  /** When true, omits the outer card frame and duplicate heading (used inside a modal Dialog). */
+  embedded?: boolean;
   onCreated?: () => void;
 }
 
@@ -37,6 +39,7 @@ export function QuickQuestionForm({
   chapterId,
   topics,
   defaultTopicId = null,
+  embedded = false,
   onCreated,
 }: QuickQuestionFormProps) {
   const { t } = useI18n();
@@ -235,83 +238,90 @@ export function QuickQuestionForm({
     }
   };
 
-  return (
-    <DoubleBezelPlate padding="md">
-      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline pb-3">
+  const formBody = (
+    <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+      <div
+        className={cn(
+          'flex flex-wrap items-center justify-between gap-2.5',
+          !embedded && 'border-b border-hairline pb-3'
+        )}
+      >
+        {!embedded ? (
           <div>
             <h2 className="text-sm font-semibold text-ink">
               {t('studio.quickQuestion.title')}
             </h2>
             <p className="text-xs text-ink-muted">{t('studio.quickQuestion.subtitle')}</p>
           </div>
-
-          <div className="flex flex-wrap gap-1.5">
-            {QTYPE_TABS.map((tabItem) => (
-              <button
-                key={tabItem.id}
-                type="button"
-                onClick={() => setQtype(tabItem.id)}
-                className={cn(
-                  'cursor-pointer rounded-full border px-3 py-1 text-xs font-medium transition-colors',
-                  qtype === tabItem.id
-                    ? 'border-accent bg-accent/14 text-accent'
-                    : 'border-hairline bg-surface-subtle text-ink-secondary hover:text-ink'
-                )}
-              >
-                {t(tabItem.labelKey)}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {error ? (
-          <div
-            role="alert"
-            className="rounded-[10px] border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-xs text-danger"
-          >
-            {error}
-          </div>
         ) : null}
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div className="space-y-1.5 sm:col-span-2">
-            <label htmlFor="qq-prompt" className="block text-xs font-medium text-ink">
+        <div className="flex flex-wrap gap-1.5">
+          {QTYPE_TABS.map((tabItem) => (
+            <button
+              key={tabItem.id}
+              type="button"
+              onClick={() => setQtype(tabItem.id)}
+              className={cn(
+                'cursor-pointer whitespace-nowrap rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                qtype === tabItem.id
+                  ? 'border-accent bg-accent/14 text-accent'
+                  : 'border-hairline bg-surface-subtle text-ink-secondary hover:text-ink'
+              )}
+            >
+              {t(tabItem.labelKey)}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {error ? (
+        <div
+          role="alert"
+          className="rounded-[10px] border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-xs text-danger"
+        >
+          {error}
+        </div>
+      ) : null}
+
+      <div className="space-y-3">
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label htmlFor="qq-prompt" className="text-xs font-medium text-ink">
               {t('studio.quickQuestion.promptLabel')} <span className="text-danger">*</span>
             </label>
-            <textarea
-              id="qq-prompt"
-              dir="auto"
-              rows={2}
-              required
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              placeholder={t('studio.quickQuestion.promptPlaceholder')}
-              className="w-full rounded-[10px] border border-control bg-surface-subtle p-3 text-sm text-ink focus:border-accent focus:outline-none"
-            />
+            <div className="flex items-center gap-2">
+              <label htmlFor="qq-topic" className="shrink-0 text-xs text-ink-muted">
+                {t('studio.quickQuestion.topicLabel')}
+              </label>
+              <Select
+                id="qq-topic"
+                size="sm"
+                value={topicId}
+                onChange={setTopicId}
+                className="w-52 max-w-full bg-surface-subtle"
+                options={[
+                  { value: '', label: t('common.generalInChapter') },
+                  ...topics.map((topic) => ({
+                    value: topic.id,
+                    label: topic.title,
+                    badge: topic.slug,
+                  })),
+                ]}
+              />
+            </div>
           </div>
-
-          <div className="space-y-1.5">
-            <label htmlFor="qq-topic" className="block text-xs font-medium text-ink-secondary">
-              {t('studio.quickQuestion.topicLabel')}
-            </label>
-            <Select
-              id="qq-topic"
-              size="lg"
-              value={topicId}
-              onChange={setTopicId}
-              className="w-full bg-surface-subtle"
-              options={[
-                { value: '', label: t('common.generalInChapter') },
-                ...topics.map((topic) => ({
-                  value: topic.id,
-                  label: topic.title,
-                  badge: topic.slug,
-                })),
-              ]}
-            />
-          </div>
+          <textarea
+            id="qq-prompt"
+            dir="auto"
+            rows={2}
+            required
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+            placeholder={t('studio.quickQuestion.promptPlaceholder')}
+            className="w-full rounded-[10px] border border-control bg-surface-subtle p-3 text-sm text-ink focus:border-accent focus:outline-none"
+          />
         </div>
+      </div>
 
         {/* Dynamic Type Body */}
         {qtype === 'mcq' || qtype === 'multi' ? (
@@ -660,6 +670,7 @@ export function QuickQuestionForm({
           </Button>
         </div>
       </form>
-    </DoubleBezelPlate>
   );
+
+  return embedded ? formBody : <DoubleBezelPlate padding="md">{formBody}</DoubleBezelPlate>;
 }

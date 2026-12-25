@@ -11,8 +11,8 @@ import {
   IconDownload,
   IconDragHandle,
   IconEdit,
+  IconFileCode,
   IconPin,
-  IconSplit,
   IconTrash,
   MasteryBar,
   PopoverContent,
@@ -22,8 +22,6 @@ import {
 import { useI18n } from '@/engine/i18n';
 import { cn } from '@/engine/theme';
 import type { ChapterWithStats } from '@/types';
-
-const LARGE_CHAPTER_THRESHOLD = 150;
 
 const MENU_ITEM_CLASS =
   'flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-[10px] px-2.5 text-start text-sm text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink';
@@ -39,7 +37,7 @@ export interface SortableChapterCardProps {
   pinned?: boolean;
   onTogglePin?: () => void;
   onOpen: () => void;
-  onSplit: () => void;
+  onEditInStudio: () => void;
   onEdit: () => void;
   onExport: () => void;
   onArchive: () => void;
@@ -51,7 +49,7 @@ export function SortableChapterCard({
   pinned = false,
   onTogglePin,
   onOpen,
-  onSplit,
+  onEditInStudio,
   onEdit,
   onExport,
   onArchive,
@@ -76,7 +74,6 @@ export function SortableChapterCard({
   };
 
   const pct = calcPercent(chapter.mastery.mastered, chapter.mastery.total);
-  const isLarge = chapter.mastery.total >= LARGE_CHAPTER_THRESHOLD;
 
   return (
     <div ref={setNodeRef} style={style}>
@@ -142,37 +139,16 @@ export function SortableChapterCard({
                     </button>
                   </PopoverTrigger>
                   <PopoverContent align="end" className="w-56 p-1.5">
-                    {onTogglePin ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          onTogglePin();
-                        }}
-                        className={MENU_ITEM_CLASS}
-                      >
-                        <IconPin
-                          size={16}
-                          filled={pinned}
-                          className={pinned ? 'text-accent' : 'text-ink-muted'}
-                        />
-                        <span>
-                          {pinned
-                            ? t('subject.card.unpinChapter')
-                            : t('subject.card.pinChapter')}
-                        </span>
-                      </button>
-                    ) : null}
                     <button
                       type="button"
                       onClick={() => {
                         setMenuOpen(false);
-                        onSplit();
+                        onEditInStudio();
                       }}
                       className="flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-[10px] px-2.5 text-start text-sm font-medium text-accent transition-colors hover:bg-accent/10"
                     >
-                      <IconSplit size={16} />
-                      <span>{t('subject.card.splitWizard')}</span>
+                      <IconFileCode size={16} />
+                      <span>{t('chapter.openInStudio')}</span>
                     </button>
                     <button
                       type="button"
@@ -259,17 +235,6 @@ export function SortableChapterCard({
                 {t('common.questionsCount', { count: chapter.mastery.total })}
               </span>
               <div className="flex items-center gap-1.5">
-                {isLarge ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    leadingIcon={<IconSplit size={13} />}
-                    onClick={onSplit}
-                    title={t('subject.card.largeChapterSplit', { count: chapter.mastery.total })}
-                  >
-                    {t('subject.card.splitShort')}
-                  </Button>
-                ) : null}
                 <Button
                   variant="secondary"
                   size="sm"

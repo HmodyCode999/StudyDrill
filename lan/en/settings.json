@@ -20,8 +20,22 @@
     "themeDesc": "Dark, Light, or Paper.",
     "languageTitle": "Language",
     "languageDesc": "Arabic or English.",
+    "groupAiDefaults": "AI Prompt Defaults",
+    "aiExamLangTitle": "Default Question Language",
+    "aiExamLangDesc": "Fixed language for generated question stems and options when copying an AI prompt.",
+    "aiExplainLangTitle": "Default Explanation Language",
+    "aiExplainLangDesc": "Fixed language for explanations and per-option feedback, independent of UI language.",
     "groupExperience": "Other",
     "keyboardHintsTitle": "Keyboard Hints",
-    "keyboardHintsDesc": "Show shortcut keys next to buttons."
+    "keyboardHintsDesc": "Show shortcut keys next to buttons.",
+    "fileAssocTitle": ".sdtf System File Association",
+    "fileAssocDesc": "Open .sdtf files directly in StudyDrill on double-click with the custom file icon.",
+    "fileAssocRegistered": "Associated",
+    "fileAssocNotRegistered": "Not associated",
+    "fileAssocRegisterBtn": "Associate Now",
+    "fileAssocRefreshBtn": "Refresh Association & Icon",
+    "fileAssocSuccessTitle": ".sdtf files associated with StudyDrill",
+    "fileAssocSuccessDesc": ".sdtf files now use the custom icon and open directly on double-click.",
+    "fileAssocErrorTitle": "Could not register .sdtf file association"
   }
 }

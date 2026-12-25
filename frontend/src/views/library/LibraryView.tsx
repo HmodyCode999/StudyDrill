@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   closestCenter,
   DndContext,
@@ -24,9 +24,11 @@ import {
 } from '@/components/primitives';
 import { useI18n } from '@/engine/i18n';
 import { computeExamCountdown } from '@/engine/theme';
+import { catalogService } from '@/services';
 import { useCatalogStore, useSessionStore, useUIStore } from '@/stores';
-import type { Subject, SubjectWithStats } from '@/types';
+import type { StudyAnalytics, Subject, SubjectWithStats } from '@/types';
 import { LibraryHeroBanner } from './LibraryHeroBanner';
+import { ProgressDetailsDialog } from './ProgressDetailsDialog';
 import { SortableSubjectCard } from './SubjectBentoCard';
 
 function calcPercent(part: number, total: number): number {
@@ -53,6 +55,23 @@ export function LibraryView() {
 
   const [editingSubject, setEditingSubject] = useState<Subject | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
+  const [analytics, setAnalytics] = useState<StudyAnalytics | null>(null);
+  const [progressDialogOpen, setProgressDialogOpen] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void catalogService
+      .getStudyAnalytics(5)
+      .then((res) => {
+        if (!cancelled) setAnalytics(res);
+      })
+      .catch(() => {
+        // Non-blocking analytics hydration
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [subjects]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -177,9 +196,9 @@ export function LibraryView() {
   };
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+    <div className="mx-auto max-w-7xl space-y-4 px-4 py-4 sm:px-6 lg:px-8">
       {/* Workstation Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-start">
           <h1
             className="font-bold tracking-tight text-ink"
@@ -189,11 +208,11 @@ export function LibraryView() {
           </h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="secondary"
-            size="md"
-            leadingIcon={<IconPlus size={15} />}
+            size="sm"
+            leadingIcon={<IconPlus size={14} />}
             onClick={() => {
               setEditingSubject(null);
               setEditorOpen(true);
@@ -202,7 +221,7 @@ export function LibraryView() {
             {t('library.newSubjectBtn')}
           </Button>
           <ActionPillButton
-            icon={<IconPlus size={16} />}
+            icon={<IconPlus size={15} />}
             onClick={() => navigate({ view: 'studio' })}
           >
             {t('library.studioBtn')}
@@ -210,13 +229,15 @@ export function LibraryView() {
         </div>
       </div>
 
-      {/* Asymmetric Bento Metrics Row */}
+      {/* Compact Overview, Streaks & Upcoming Exams Row */}
       <LibraryHeroBanner
         totals={totals}
+        analytics={analytics}
         activeDrillSession={activeDrillSession}
         activeMockSession={activeMockSession}
         upcomingExams={upcomingExams}
         firstSubjectId={subjects[0]?.id ?? null}
+        onOpenDetails={() => setProgressDialogOpen(true)}
         onOpenMock={(subjectId) => navigate({ view: 'mock', subjectId })}
         onResumeDrill={(subjectId, chapterId) =>
           navigate({ view: 'session', subjectId, chapterId })
@@ -225,9 +246,9 @@ export function LibraryView() {
       />
 
       {/* Sortable Subjects Bento Grid */}
-      <section aria-labelledby="subjects-heading" className="space-y-3">
+      <section aria-labelledby="subjects-heading" className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="subjects-heading" className="text-base font-semibold text-ink">
+          <h2 id="subjects-heading" className="text-sm font-semibold text-ink">
             {t('library.subjectsSectionTitle', { count: subjects.length })}
           </h2>
         </div>
@@ -253,7 +274,7 @@ export function LibraryView() {
             onDragEnd={(event) => void handleDragEnd(event)}
           >
             <SortableContext items={subjectIds} strategy={rectSortingStrategy}>
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
                 {subjects.map((sub) => (
                   <SortableSubjectCard
                     key={sub.id}
@@ -288,6 +309,18 @@ export function LibraryView() {
         open={editorOpen}
         onOpenChange={setEditorOpen}
         subject={editingSubject}
+      />
+
+      <ProgressDetailsDialog
+        open={progressDialogOpen}
+        onOpenChange={setProgressDialogOpen}
+        analytics={analytics}
+        subjects={subjects}
+        chaptersBySubject={chaptersBySubject}
+        onOpenSubject={(subjectId) => navigate({ view: 'subject', subjectId })}
+        onOpenChapter={(subjectId, chapterId) =>
+          navigate({ view: 'chapter', subjectId, chapterId })
+        }
       />
     </div>
   );

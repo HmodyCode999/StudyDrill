@@ -17,14 +17,24 @@ export type TickSubscriber = (frame: TickFrame) => void;
 
 const MAX_DELTA_MS = 250;
 
+interface SubscriberEntry {
+  callback: TickSubscriber;
+  minIntervalMs: number;
+  lastRunNow: number | null;
+}
+
 export class TickManager {
-  private readonly subscribers = new Set<TickSubscriber>();
+  private readonly subscribers = new Map<TickSubscriber, SubscriberEntry>();
   private rafId: number | null = null;
   private lastNow: number | null = null;
   private visibilityBound = false;
 
-  public subscribe(callback: TickSubscriber): () => void {
-    this.subscribers.add(callback);
+  public subscribe(callback: TickSubscriber, minIntervalMs = 0): () => void {
+    this.subscribers.set(callback, {
+      callback,
+      minIntervalMs: Math.max(0, minIntervalMs),
+      lastRunNow: null,
+    });
     this.ensureRunning();
     return () => {
       this.subscribers.delete(callback);
@@ -79,15 +89,20 @@ export class TickManager {
     const deltaMs = Math.min(rawDelta, MAX_DELTA_MS);
     this.lastNow = now;
 
-    const frame: TickFrame = {
-      now,
-      deltaMs,
-      epochMs: Date.now(),
-    };
-
-    for (const subscriber of Array.from(this.subscribers)) {
+    const epochMs = Date.now();
+    for (const entry of Array.from(this.subscribers.values())) {
+      if (
+        entry.minIntervalMs > 0 &&
+        entry.lastRunNow !== null &&
+        now - entry.lastRunNow < entry.minIntervalMs
+      ) {
+        continue;
+      }
+      const subDelta =
+        entry.lastRunNow === null ? deltaMs : Math.min(Math.max(0, now - entry.lastRunNow), MAX_DELTA_MS);
+      entry.lastRunNow = now;
       try {
-        subscriber(frame);
+        entry.callback({ now, deltaMs: subDelta, epochMs });
       } catch (err) {
         console.error('[TickManager] subscriber error:', err);
       }

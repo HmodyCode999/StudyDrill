@@ -40,7 +40,7 @@
       "menuAria": "خيارات فصل {name}",
       "splitWizard": "تقسيم الفصل",
       "editChapter": "تعديل بيانات الفصل",
-      "exportChapter": "تصدير الفصل (.sdtf)",
+      "exportChapter": "استخراج الفصل (.sdtf)",
       "archiveChapter": "أرشفة الفصل",
       "trashChapter": "نقل لسلة المحذوفات",
       "largeChapterSplit": "فصل كبير ({count} سؤال): تقسيم",

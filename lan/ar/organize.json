@@ -56,6 +56,9 @@
     "operationError": "تعذر إتمام العملية",
     "targetBadge": "الهدف",
     "selectedBadge": "سيُدمج",
-    "willMoveBadge": "سيُنقل"
+    "willMoveBadge": "سيُنقل",
+    "flaggedAlertsAria": "تنبيهات الأسئلة المحددة للمراجعة",
+    "flaggedAlertsTitle": "أسئلة محددة للمراجعة والتعديل ({count})",
+    "flaggedAlertsEmpty": "لا توجد أسئلة محددة للمراجعة حالياً."
   }
 }

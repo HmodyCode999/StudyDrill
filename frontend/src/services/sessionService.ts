@@ -16,6 +16,9 @@ export const sessionService = {
   recordAttempt: (questionId: string, isCorrect: boolean, isGuessed = false) =>
     bridge.recordAttempt(questionId, isCorrect, isGuessed),
 
+  recordSessionStreak: (endingStreak: number, scopeKey?: string | null) =>
+    bridge.recordSessionStreak(endingStreak, scopeKey),
+
   saveMockExam: (payload: MockExamSavePayload) => bridge.saveMockExam(payload),
 
   listMockExams: (subjectId?: string | null, limit = 50) =>

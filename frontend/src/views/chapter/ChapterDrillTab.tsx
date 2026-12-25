@@ -15,6 +15,7 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import { DragonFlag } from '@/components/brand';
 import {
   ActionPillButton,
   Badge,
@@ -27,7 +28,6 @@ import {
   IconBook,
   IconDotsMore,
   IconDragHandle,
-  IconExam,
   IconFileCode,
   IconFlame,
   IconFolder,
@@ -45,6 +45,7 @@ import {
 } from '@/components/primitives';
 import { useI18n } from '@/engine/i18n';
 import { cn } from '@/engine/theme';
+import { useUIStore } from '@/stores';
 import type { ActiveSession, ChapterDetail, TopicWithDetails } from '@/types';
 
 export type PoolTypeFilter = 'all' | 'obj' | 'flash';
@@ -75,8 +76,7 @@ export interface ChapterDrillTabProps {
   onOpenMock?: () => void;
   onLaunchChapterDrill: (mode: 'smart' | 'weak' | 'cram') => void;
   onLaunchTopicDrill: (topic: TopicWithDetails) => void;
-  onEditTopicSdtf: (topicId: string) => void;
-  onAddContent: (topicId?: string) => void;
+  onEditTopicSdtf: (topicId?: string) => void;
   onTrashTopic: (topic: TopicWithDetails) => void;
   onTopicDragEnd: (event: DragEndEvent) => void;
 }
@@ -93,15 +93,15 @@ export function ChapterDrillTab({
   onTypeFilterChange,
   launching,
   onResumeSession,
-  onOpenMock,
   onLaunchChapterDrill,
   onLaunchTopicDrill,
   onEditTopicSdtf,
-  onAddContent,
   onTrashTopic,
   onTopicDragEnd,
 }: ChapterDrillTabProps) {
   const { t } = useI18n();
+  const heraldicThemeEnabled = useUIStore((s) => s.heraldicThemeEnabled);
+  const visualEffectsEnabled = useUIStore((s) => s.visualEffectsEnabled);
   const [activePrimerTopic, setActivePrimerTopic] = useState<TopicWithDetails | null>(null);
 
   const sensors = useSensors(
@@ -111,7 +111,7 @@ export function ChapterDrillTab({
 
   const total = chapter.mastery.total;
   const plannedCount = sessionSize === 0 ? total : Math.min(sessionSize, total);
-  const resumeAvailable = hasResumeForChapter && activeDrillSession !== null;
+  const resumeAvailable = !launching && hasResumeForChapter && activeDrillSession !== null;
 
   const typeOptions: ReadonlyArray<{ value: PoolTypeFilter; label: string }> = [
     { value: 'all', label: t('common.all') },
@@ -121,56 +121,105 @@ export function ChapterDrillTab({
 
   return (
     <div className="space-y-6">
-      {/* Unified Hero Card: Primary Next Step + Mastery + Grounded Secondary Modes Footer */}
-      <DoubleBezelPlate padding="none" className="overflow-hidden">
+      {/* Compact Balanced Hero Card: Next Step + Mastery + Chapter-Scoped Modes */}
+      <DoubleBezelPlate
+        padding="none"
+        className={cn('relative overflow-hidden', heraldicThemeEnabled && 'sd-heraldic-plate')}
+      >
+        {heraldicThemeEnabled ? (
+          <div
+            aria-hidden="true"
+            dir="ltr"
+            className="sd-heraldic-watermark pointer-events-none absolute -end-2 -bottom-2 z-0 hidden select-none md:block"
+          >
+            <DragonFlag
+              height={96}
+              animated={visualEffectsEnabled}
+              initialWind="breeze"
+              interactive={false}
+            />
+          </div>
+        ) : null}
         <section
           aria-labelledby="chapter-hero-title"
-          className="grid gap-6 p-5 sm:p-6 md:grid-cols-[minmax(0,1fr)_minmax(0,340px)] md:items-center"
+          className="relative z-10 grid gap-4 p-4 sm:px-5 sm:py-4 md:grid-cols-[minmax(0,1fr)_minmax(280px,360px)] md:items-center"
         >
-          <div className="space-y-4 text-start">
-            <div className="space-y-1">
-              <h2 id="chapter-hero-title" className="text-xl font-bold text-ink">
-                {resumeAvailable ? t('chapter.hero.resumeTitle') : t('chapter.hero.title')}
+          <div className="space-y-3 text-start">
+            <div className="space-y-0.5">
+              <h2 id="chapter-hero-title" className="text-lg font-bold text-ink">
+                {t('chapter.hero.title')}
               </h2>
-              <p className="text-sm leading-relaxed text-ink-secondary">
-                {resumeAvailable ? (
-                  <BidiText>
-                    {t('chapter.resumeBanner', { title: activeDrillSession?.title ?? '' })}
-                  </BidiText>
-                ) : (
-                  t('chapter.hero.subtitle', {
-                    count: plannedCount,
-                    minutes: estimateMinutes(plannedCount),
-                  })
-                )}
+              <p className="text-xs leading-relaxed text-ink-secondary">
+                {t('chapter.hero.subtitle', {
+                  count: plannedCount,
+                  minutes: estimateMinutes(plannedCount),
+                })}
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              {resumeAvailable ? (
-                <Button
-                  variant="primary"
-                  size="lg"
-                  leadingIcon={<IconPlay size={16} />}
+            {resumeAvailable ? (
+              <div
+                data-testid="chapter-resume-strip"
+                className="flex flex-wrap items-center justify-between gap-2.5 rounded-[11px] border border-warning/40 bg-warning/[0.08] px-3 py-2"
+              >
+                <div className="min-w-0 flex-1 text-start">
+                  <div className="text-xs font-bold text-ink">
+                    {t('chapter.hero.resumeTitle')}
+                  </div>
+                  <p className="truncate text-[11.5px] text-ink-secondary">
+                    <BidiText>
+                      {t('chapter.resumeBanner', { title: activeDrillSession?.title ?? '' })}
+                    </BidiText>
+                  </p>
+                </div>
+                <button
+                  type="button"
                   onClick={onResumeSession}
+                  className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-[9px] border border-warning/55 bg-warning/18 px-3 text-xs font-bold text-ink transition-colors hover:bg-warning/28 focus-visible:outline-2 focus-visible:outline-accent"
                 >
-                  {t('chapter.resumeBtn')}
-                </Button>
-              ) : null}
+                  <IconPlay size={13} className="text-warning" />
+                  <span>{t('chapter.resumeBtn')}</span>
+                </button>
+              </div>
+            ) : null}
 
+            <div className="flex flex-wrap items-center gap-2">
               <Button
-                variant={resumeAvailable ? 'secondary' : 'primary'}
-                size="lg"
-                leadingIcon={<IconPlay size={16} />}
+                key="smart-drill-primary"
+                variant="primary"
+                size="md"
+                leadingIcon={<IconPlay size={15} />}
                 disabled={launching || total === 0}
                 onClick={() => onLaunchChapterDrill('smart')}
               >
-                {resumeAvailable ? t('chapter.smartDrillBtn') : t('chapter.hero.startBtn')}
+                {t('chapter.hero.startBtn')}
               </Button>
+
+              <Button
+                variant="secondary"
+                size="md"
+                leadingIcon={<IconFlame size={15} className="text-warning" />}
+                disabled={launching || total === 0}
+                onClick={() => onLaunchChapterDrill('cram')}
+              >
+                {t('chapter.cramBtn')}
+              </Button>
+
+              {chapter.mastery.weak > 0 ? (
+                <Button
+                  variant="secondary"
+                  size="md"
+                  leadingIcon={<IconTarget size={15} className="text-danger" />}
+                  disabled={launching}
+                  onClick={() => onLaunchChapterDrill('weak')}
+                >
+                  {t('chapter.weakOnlyBtn', { count: chapter.mastery.weak })}
+                </Button>
+              ) : null}
 
               <PopoverRoot>
                 <PopoverTrigger asChild>
-                  <Button variant="ghost" size="lg" leadingIcon={<IconSliders size={17} />}>
+                  <Button variant="ghost" size="md" leadingIcon={<IconSliders size={15} />}>
                     {t('common.customize')}
                   </Button>
                 </PopoverTrigger>
@@ -205,47 +254,19 @@ export function ChapterDrillTab({
             </div>
           </div>
 
-          <div className="space-y-2.5 rounded-[12px] border border-hairline bg-surface-subtle/50 p-4 text-start">
-            <p className="flex items-baseline gap-2 text-sm text-ink-secondary">
-              <b className="text-2xl font-bold tabular-nums text-ink">{chapter.mastery.mastered}</b>
-              <span>{t('chapter.hero.masteredOf', { total })}</span>
-            </p>
+          <div className="space-y-2 rounded-[11px] border border-hairline bg-surface-subtle/60 px-3.5 py-3 text-start">
+            <div className="flex items-baseline justify-between gap-2 text-xs text-ink-secondary">
+              <span className="flex items-baseline gap-1.5">
+                <b className="text-xl font-bold tabular-nums text-ink">{chapter.mastery.mastered}</b>
+                <span>{t('chapter.hero.masteredOf', { total })}</span>
+              </span>
+              <span className="font-mono text-xs font-semibold tabular-nums text-accent">
+                {total > 0 ? Math.round((chapter.mastery.mastered / total) * 100) : 0}%
+              </span>
+            </div>
             <MasteryBar mastery={chapter.mastery} showLegend />
           </div>
         </section>
-
-        {/* Grounded Secondary Practice Modes Strip */}
-        <div className="flex flex-wrap items-center justify-start gap-2 border-t border-hairline bg-surface-subtle/60 px-5 py-3 sm:px-6">
-          <Button
-            variant="secondary"
-            size="sm"
-            leadingIcon={<IconTarget size={15} className="text-danger" />}
-            disabled={launching || chapter.mastery.weak === 0}
-            onClick={() => onLaunchChapterDrill('weak')}
-          >
-            {t('chapter.weakOnlyBtn', { count: chapter.mastery.weak })}
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            leadingIcon={<IconFlame size={15} className="text-warning" />}
-            disabled={launching || total === 0}
-            onClick={() => onLaunchChapterDrill('cram')}
-          >
-            {t('chapter.cramBtn')}
-          </Button>
-          {onOpenMock ? (
-            <Button
-              variant="secondary"
-              size="sm"
-              leadingIcon={<IconExam size={15} className="text-accent" />}
-              disabled={total === 0}
-              onClick={onOpenMock}
-            >
-              {t('chapter.mockBtn')}
-            </Button>
-          ) : null}
-        </div>
       </DoubleBezelPlate>
 
       {/* Sortable topics */}
@@ -265,7 +286,7 @@ export function ChapterDrillTab({
             title={t('chapter.emptyTopicsTitle')}
             description={t('chapter.emptyTopicsDesc')}
             action={
-              <ActionPillButton icon={<IconPlus size={15} />} onClick={() => onAddContent()}>
+              <ActionPillButton icon={<IconPlus size={15} />} onClick={() => onEditTopicSdtf()}>
                 {t('chapter.emptyTopicsAction')}
               </ActionPillButton>
             }
@@ -286,7 +307,6 @@ export function ChapterDrillTab({
                     onOpenPrimer={() => setActivePrimerTopic(topic)}
                     onDrill={() => onLaunchTopicDrill(topic)}
                     onEditSdtf={() => onEditTopicSdtf(topic.id)}
-                    onAddContent={() => onAddContent(topic.id)}
                     onTrash={() => onTrashTopic(topic)}
                   />
                 ))}
@@ -421,7 +441,6 @@ interface SortableTopicRowProps {
   onOpenPrimer: () => void;
   onDrill: () => void;
   onEditSdtf: () => void;
-  onAddContent: () => void;
   onTrash: () => void;
 }
 
@@ -431,7 +450,6 @@ function SortableTopicRow({
   onOpenPrimer,
   onDrill,
   onEditSdtf,
-  onAddContent,
   onTrash,
 }: SortableTopicRowProps) {
   const { t } = useI18n();
@@ -545,12 +563,6 @@ function SortableTopicRow({
                 <button type="button" className={MENU_ITEM_CLASS} onClick={onEditSdtf}>
                   <IconFileCode size={17} className="text-ink-muted" />
                   {t('chapter.topicCard.editSource')}
-                </button>
-              </PopoverClose>
-              <PopoverClose asChild>
-                <button type="button" className={MENU_ITEM_CLASS} onClick={onAddContent}>
-                  <IconPlus size={17} className="text-ink-muted" />
-                  {t('chapter.addContent')}
                 </button>
               </PopoverClose>
               <div className="my-1 h-px bg-hairline" />

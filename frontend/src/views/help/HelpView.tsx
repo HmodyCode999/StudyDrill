@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { StudyDrillEmblem } from '@/components/brand';
+import { CitadelFooterScene } from '@/components/brand';
 import {
   Button,
   DoubleBezelPlate,
@@ -22,15 +22,13 @@ import { cn } from '@/engine/theme';
 import { aiPromptService } from '@/services';
 import { useCatalogStore, useUIStore } from '@/stores';
 
-const CREATOR_URL = 'https://hmody.pages.dev/';
-const RELEASES_URL = 'https://github.com/HmodyCode999/StudyDrill/releases';
-
 export function HelpView() {
   const { t } = useI18n();
   const showKeyboardHints = useUIStore((s) => s.showKeyboardHints);
   const setShowKeyboardHints = useUIStore((s) => s.setShowKeyboardHints);
+  const visualEffectsEnabled = useUIStore((s) => s.visualEffectsEnabled);
   const pushToast = useUIStore((s) => s.pushToast);
-  const appVersion = useCatalogStore((s) => s.health?.app_version) ?? '3.0.0';
+  const appVersion = useCatalogStore((s) => s.health?.app_version) ?? '3.1.0';
 
   const [copyingGuide, setCopyingGuide] = useState(false);
   const [guideCopied, setGuideCopied] = useState(false);
@@ -61,7 +59,8 @@ export function HelpView() {
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+    <div className="flex min-h-full flex-col">
+      <div className="mx-auto w-full max-w-5xl space-y-6 px-4 pt-6 pb-8 sm:px-6 lg:px-8">
       <header className="space-y-1.5 text-start">
         <h1 className="text-2xl font-bold text-ink">{t('help.title')}</h1>
         <p className="text-sm text-ink-secondary">{t('help.subtitle')}</p>
@@ -328,13 +327,13 @@ export function HelpView() {
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {[
               { label: t('help.shortcutSearch'), key: 'Ctrl K' },
-              { label: t('help.shortcutAnswer'), key: '1–4 / T-F' },
+              { label: t('help.shortcutAnswer'), key: '1–4' },
+              { label: t('help.shortcutNext'), key: 'Enter / Space' },
+              { label: t('help.shortcutMockNav'), key: '← / →' },
               { label: t('help.shortcutUnsure'), key: 'U' },
               { label: t('help.shortcutHint'), key: 'H' },
               { label: t('help.shortcutStar'), key: 'B' },
               { label: t('help.shortcutFlag'), key: 'G' },
-              { label: t('help.shortcutEdit'), key: 'E' },
-              { label: t('help.shortcutHelp'), key: '?' },
             ].map((item) => (
               <div
                 key={item.key}
@@ -347,60 +346,13 @@ export function HelpView() {
           </div>
         </section>
       </DoubleBezelPlate>
+      </div>
 
-      {/* Animated Brand Emblem, House Hightower Motto & Plain Footer Line */}
-      <footer className="flex flex-col items-center gap-3 pt-4 pb-6 text-center">
-        <div className="group relative flex flex-col items-center gap-3 px-8 py-4 select-none">
-          {/* Hightower Emerald & Dragon-Gold Halo (blooms subtly on hover) */}
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 rounded-full opacity-0 blur-2xl transition-opacity duration-500 group-hover:opacity-100"
-            style={{
-              background:
-                'radial-gradient(circle at 50% 42%, rgba(212, 175, 55, 0.24) 0%, rgba(16, 185, 129, 0.22) 48%, transparent 74%)',
-            }}
-          />
-
-          <div className="relative transition-transform duration-500 ease-out group-hover:-translate-y-0.5 group-hover:scale-[1.04]">
-            <StudyDrillEmblem height={116} mode="flame" showEmbers />
-          </div>
-
-          <p
-            dir="ltr"
-            className="relative font-serif text-sm italic tracking-[0.22em] text-ink-muted transition-all duration-300 group-hover:text-[#D4AF37] group-hover:drop-shadow-[0_0_12px_rgba(212,175,55,0.45)]"
-          >
-            “We Light the Way”
-          </p>
-        </div>
-
-        <p
-          dir="ltr"
-          className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-ink-muted"
-        >
-          <span>
-            Crafted by{' '}
-            <a
-              href={CREATOR_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-semibold text-ink-secondary transition-colors duration-200 hover:text-[#D4AF37] focus-visible:outline-2 focus-visible:outline-accent"
-            >
-              Hmody Code
-            </a>
-          </span>
-          <span aria-hidden="true" className="opacity-45">
-            ·
-          </span>
-          <a
-            href={RELEASES_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="font-mono text-ink-secondary tabular-nums transition-colors duration-200 hover:text-accent focus-visible:outline-2 focus-visible:outline-accent"
-          >
-            v{appVersion}
-          </a>
-        </p>
-      </footer>
+      {/* Classic Emblem, Motto, Credits & Grounded Beacon Headland Scene */}
+      <CitadelFooterScene
+        appVersion={appVersion}
+        animated={visualEffectsEnabled}
+      />
     </div>
   );
 }

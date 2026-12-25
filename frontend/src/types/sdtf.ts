@@ -5,12 +5,24 @@ export type SdtfSourceFormat = 'sdtf';
 
 export type SdtfSeverity = 'error' | 'warning';
 
+export type SdtfDiagnosticCategory =
+  | 'syntax'
+  | 'structure'
+  | 'answer'
+  | 'directive'
+  | 'style';
+
 export interface SdtfDiagnostic {
   severity: SdtfSeverity;
   code: string;
   line: number;
+  column?: number;
+  endColumn?: number;
+  offendingText?: string;
+  category?: SdtfDiagnosticCategory;
   message: string;
   messageKey?: string;
+  hintKey?: string;
   params?: Record<string, string | number>;
 }
 
@@ -148,10 +160,19 @@ export type PromptMode =
   | 'add_content'
   | 'audit_upgrade';
 
+export type PromptDistributionMode = 'auto' | 'total' | 'per_type' | 'percent';
+
+export interface PromptQuestionDistribution {
+  mode: PromptDistributionMode;
+  type_counts?: Partial<Record<QuestionType, number>>;
+  type_percents?: Partial<Record<QuestionType, number>>;
+}
+
 export interface PromptBuildOptions {
   user_notes?: string;
   target_question_count?: number | null;
   question_types?: QuestionType[] | null;
+  question_distribution?: PromptQuestionDistribution | null;
   style_sample_count?: number;
   include_full_spec?: boolean;
   audit_limit?: number | null;
@@ -180,4 +201,46 @@ export interface PromptBuildResult {
 export interface AiGuideData {
   path: string;
   content: string;
+}
+
+export interface ExternalSdtfFile {
+  path: string;
+  filename: string;
+  directory: string;
+  content: string;
+  readonly: boolean;
+  mtime_ms: number;
+  size_bytes: number;
+}
+
+export interface ExternalSdtfOpenResult {
+  opened: boolean;
+  cancelled: boolean;
+  file: ExternalSdtfFile | null;
+}
+
+export interface ExternalSdtfWriteResult {
+  saved: boolean;
+  path: string;
+  bytes_written: number;
+  mtime_ms: number;
+}
+
+export interface ExternalSdtfSaveAsResult {
+  saved: boolean;
+  cancelled: boolean;
+  file: ExternalSdtfFile | null;
+}
+
+export interface FileAssociationStatus {
+  supported: boolean;
+  registered: boolean;
+  changed?: boolean;
+  notified?: boolean;
+  extension?: string;
+  prog_id?: string;
+  icon_path?: string | null;
+  command?: string | null;
+  expected_command?: string;
+  error?: string;
 }

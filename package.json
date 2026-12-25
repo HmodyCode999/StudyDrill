@@ -1,7 +1,7 @@
 {
   "name": "studydrill",
-  "version": "3.0.0",
-  "description": "StudyDrill v3.0",
+  "version": "3.1.0",
+  "description": "StudyDrill v3.1",
   "private": true,
   "type": "module",
   "scripts": {

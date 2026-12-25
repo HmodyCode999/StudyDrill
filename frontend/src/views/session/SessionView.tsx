@@ -10,6 +10,7 @@ import {
 import {
   isStreakMilestone,
   playCorrectSound,
+  playDragonRoarSound,
   playOverrideSound,
   playSelectSound,
   playSessionCompleteSound,
@@ -26,8 +27,13 @@ import {
   type UserQuestionResponse,
 } from '@/engine/drill';
 import { formatErrorWithI18n, useI18n } from '@/engine/i18n';
-import { useDrillLauncher } from '@/hooks';
-import { catalogService } from '@/services';
+import {
+  hasBlockingDialog,
+  isTypingTarget,
+  matchesShortcutKey,
+} from '@/engine/platform';
+import { useDrillLauncher, withMinBrandLoader } from '@/hooks';
+import { catalogService, sessionService } from '@/services';
 import {
   useCatalogStore,
   useSessionStore,
@@ -38,12 +44,6 @@ import type { ActiveSession, Question, TopicWithDetails } from '@/types';
 import { PrimerReader } from './PrimerReader';
 import { SessionQuestionCard } from './SessionQuestionCard';
 import { SessionSummaryPanel } from './SessionSummaryPanel';
-
-function isTypingTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  const tag = target.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
-}
 
 function parseDrillState(raw: Record<string, unknown> | undefined): DrillSessionState | null {
   if (!raw || !Array.isArray(raw.queue)) return null;
@@ -81,6 +81,13 @@ export function SessionView() {
   const [questionMap, setQuestionMap] = useState<Record<string, Question>>({});
   const [topicsMap, setTopicsMap] = useState<Record<string, TopicWithDetails>>({});
   const [summaryMode, setSummaryMode] = useState(false);
+  const [completedSnapshot, setCompletedSnapshot] = useState<{
+    title: string;
+    subjectId: string | null;
+    chapterId: string | null;
+    drillState: DrillSessionState;
+    endingStreak: number;
+  } | null>(null);
   const [hintRevealed, setHintRevealed] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [primerOpen, setPrimerOpen] = useState(false);
@@ -107,6 +114,7 @@ export function SessionView() {
   const exitTimerRef = useRef<number | null>(null);
   const streakFxTimerRef = useRef<number | null>(null);
   const autoLaunchRef = useRef(false);
+  const completedRef = useRef(false);
 
   const clearPendingStreakFx = useCallback(() => {
     if (streakFxTimerRef.current !== null) {
@@ -129,6 +137,7 @@ export function SessionView() {
 
   // Boot / Resume session from SQLite OR auto-create from SubjectView route
   useEffect(() => {
+    if (completedRef.current) return;
     let cancelled = false;
 
     async function boot() {
@@ -407,9 +416,14 @@ export function SessionView() {
         playCorrectSound(nextStreak);
         // On a streak milestone (5 / 10 / 15+), follow on its own beat with the rising flame sound & stage
         if (milestone) {
+          const triggerDragonRoar =
+            nextStreak === 20 && useUIStore.getState().heraldicThemeEnabled;
           streakFxTimerRef.current = window.setTimeout(() => {
             streakFxTimerRef.current = null;
             playStreakMilestoneSound(nextStreak);
+            if (triggerDragonRoar) {
+              playDragonRoarSound();
+            }
             setMilestoneSignal((prev) => ({
               nonce: (prev?.nonce ?? 0) + 1,
               streak: nextStreak,
@@ -427,8 +441,8 @@ export function SessionView() {
           isMilestone: false,
         }));
         playWrongSound();
-        // If the learner had an active streak (>=2), trigger the dedicated shatter sound & visual on its own beat
-        if (lostStreak >= 2) {
+        // If the learner had an active streak (>=3), trigger the dedicated shatter sound & visual on its own beat
+        if (lostStreak >= 3) {
           streakFxTimerRef.current = window.setTimeout(() => {
             streakFxTimerRef.current = null;
             playStreakBreakSound(lostStreak);
@@ -460,9 +474,32 @@ export function SessionView() {
             nextFirstAttempts > 0
               ? Math.round((nextFirstCorrect / nextFirstAttempts) * 100)
               : 100;
+          const finalStreak = isCorrect ? sessionStreak + 1 : 0;
+          const finishSubjectId = activeDrillSession?.subject_id ?? route.subjectId;
+          const finishChapterId = activeDrillSession?.chapter_id ?? route.chapterId;
+          const streakScopeKey = finishChapterId
+            ? `chapter:${finishChapterId}`
+            : finishSubjectId
+              ? `subject:${finishSubjectId}`
+              : 'global';
+          completedRef.current = true;
+          setCompletedSnapshot({
+            title: activeDrillSession?.title ?? '',
+            subjectId: finishSubjectId,
+            chapterId: finishChapterId,
+            drillState: nextState,
+            endingStreak: finalStreak,
+          });
+          await withMinBrandLoader(
+            async () => {
+              await sessionService.recordSessionStreak(finalStreak, streakScopeKey).catch(() => null);
+              await clearSession('drill').catch(() => false);
+              await refreshCatalog().catch(() => null);
+            },
+            { minMs: 550, label: t('session.gradingResults') }
+          );
           playSessionCompleteSound(acc);
           setSummaryMode(true);
-          void refreshCatalog();
         }
         return;
       }
@@ -488,13 +525,20 @@ export function SessionView() {
       await persistState(nextState);
     },
     [
+      activeDrillSession?.title,
+      activeDrillSession?.subject_id,
+      activeDrillSession?.chapter_id,
+      route.subjectId,
+      route.chapterId,
       drillState,
       currentQuestion,
       sessionStreak,
       recordAttempt,
       persistState,
+      clearSession,
       refreshCatalog,
       clearPendingStreakFx,
+      t,
     ]
   );
 
@@ -557,15 +601,51 @@ export function SessionView() {
         nextState.firstAttempts > 0
           ? Math.round((nextState.firstCorrect / nextState.firstAttempts) * 100)
           : 100;
+      const finalStreak = sessionStreak;
+      const finishSubjectId = activeDrillSession?.subject_id ?? route.subjectId;
+      const finishChapterId = activeDrillSession?.chapter_id ?? route.chapterId;
+      const streakScopeKey = finishChapterId
+        ? `chapter:${finishChapterId}`
+        : finishSubjectId
+          ? `subject:${finishSubjectId}`
+          : 'global';
+      completedRef.current = true;
+      setCompletedSnapshot({
+        title: activeDrillSession?.title ?? '',
+        subjectId: finishSubjectId,
+        chapterId: finishChapterId,
+        drillState: nextState,
+        endingStreak: finalStreak,
+      });
+      await withMinBrandLoader(
+        async () => {
+          await sessionService.recordSessionStreak(finalStreak, streakScopeKey).catch(() => null);
+          await clearSession('drill').catch(() => false);
+          await refreshCatalog().catch(() => null);
+        },
+        { minMs: 550, label: t('session.gradingResults') }
+      );
       playSessionCompleteSound(acc);
       setSummaryMode(true);
-      void refreshCatalog();
     }
-  }, [drillState, persistState, refreshCatalog, clearPendingStreakFx]);
+  }, [
+    activeDrillSession?.title,
+    activeDrillSession?.subject_id,
+    activeDrillSession?.chapter_id,
+    route.subjectId,
+    route.chapterId,
+    drillState,
+    sessionStreak,
+    persistState,
+    clearSession,
+    refreshCatalog,
+    clearPendingStreakFx,
+    t,
+  ]);
 
   const handleFinishAndLeave = async () => {
-    const subId = activeDrillSession?.subject_id ?? route.subjectId;
-    const chId = activeDrillSession?.chapter_id ?? route.chapterId;
+    const subId = completedSnapshot?.subjectId ?? activeDrillSession?.subject_id ?? route.subjectId;
+    const chId = completedSnapshot?.chapterId ?? activeDrillSession?.chapter_id ?? route.chapterId;
     await clearSession('drill');
     void refreshCatalog();
     if (chId) {
@@ -588,69 +668,93 @@ export function SessionView() {
     }
     setExitArmed(false);
     if (drillState && drillState.firstAttempts > 0) {
-      setSummaryMode(true);
-      void refreshCatalog();
+      const acc = Math.round((drillState.firstCorrect / drillState.firstAttempts) * 100);
+      const finalStreak = sessionStreak;
+      const finishSubjectId = activeDrillSession?.subject_id ?? route.subjectId;
+      const finishChapterId = activeDrillSession?.chapter_id ?? route.chapterId;
+      const streakScopeKey = finishChapterId
+        ? `chapter:${finishChapterId}`
+        : finishSubjectId
+          ? `subject:${finishSubjectId}`
+          : 'global';
+      completedRef.current = true;
+      setCompletedSnapshot({
+        title: activeDrillSession?.title ?? '',
+        subjectId: finishSubjectId,
+        chapterId: finishChapterId,
+        drillState,
+        endingStreak: finalStreak,
+      });
+      void withMinBrandLoader(
+        async () => {
+          await sessionService.recordSessionStreak(finalStreak, streakScopeKey).catch(() => null);
+          await clearSession('drill').catch(() => false);
+          await refreshCatalog().catch(() => null);
+        },
+        { minMs: 550, label: t('session.gradingResults') }
+      ).then(() => {
+        playSessionCompleteSound(acc);
+        setSummaryMode(true);
+      });
     } else {
       void handleFinishAndLeave();
     }
   };
 
   const handleRetryMissed = async () => {
-    if (!drillState || drillState.missedIds.length === 0) return;
-    const subId = activeDrillSession?.subject_id ?? route.subjectId;
-    const chId = activeDrillSession?.chapter_id ?? route.chapterId;
+    const effectiveState = completedSnapshot?.drillState ?? drillState;
+    if (!effectiveState || effectiveState.missedIds.length === 0) return;
+    const subId = completedSnapshot?.subjectId ?? activeDrillSession?.subject_id ?? route.subjectId;
+    const chId = completedSnapshot?.chapterId ?? activeDrillSession?.chapter_id ?? route.chapterId;
+    completedRef.current = false;
     setSummaryMode(false);
+    setCompletedSnapshot(null);
     await launchDrill({
       title: t('session.retryMissedTitle'),
       subjectId: subId,
       chapterId: chId,
       mode: 'retry_missed',
-      questionIds: shuffleArray(drillState.missedIds),
+      questionIds: shuffleArray(effectiveState.missedIds),
     });
   };
 
-  // Global Session Keyboard Shortcuts
+  // Global Session Keyboard Shortcuts (layout-independent across Arabic & English keyboards)
   useEffect(() => {
     if (loading || summaryMode || !drillState || !currentQuestion) return;
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (isTypingTarget(event.target)) return;
-      if (document.querySelector('[role="dialog"]')) return;
+      if (hasBlockingDialog()) return;
 
-      const lower = event.key.toLowerCase();
-
-      if (lower === 'b') {
+      if (matchesShortcutKey(event, 'KeyB', 'b')) {
         event.preventDefault();
         void handleToggleStar();
         return;
       }
-      if (lower === 'g') {
+      if (matchesShortcutKey(event, 'KeyG', 'g')) {
         event.preventDefault();
         void handleToggleFlag();
         return;
       }
-      if (lower === 'e') {
-        event.preventDefault();
-        setEditOpen(true);
-        return;
-      }
-      if (lower === 'h' && currentQuestion.hint && !drillState.answered) {
+      if (
+        matchesShortcutKey(event, 'KeyH', 'h') &&
+        currentQuestion.hint &&
+        !drillState.answered
+      ) {
         event.preventDefault();
         setHintRevealed((prev) => !prev);
         return;
       }
-      if (event.key === '?') {
-        event.preventDefault();
-        setShortcutsOpen((prev) => !prev);
-        return;
-      }
-      if (lower === 'u' && !drillState.answered) {
+      if (matchesShortcutKey(event, 'KeyU', 'u') && !drillState.answered) {
         event.preventDefault();
         handleToggleUnsure();
         return;
       }
-      if (drillState.answered && (event.key === 'Enter' || event.key === ' ')) {
+      if (
+        drillState.answered &&
+        (event.key === 'Enter' || event.code === 'Space' || event.key === ' ')
+      ) {
         event.preventDefault();
         void handleAdvance();
       }
@@ -690,6 +794,23 @@ export function SessionView() {
     );
   }
 
+  if (summaryMode && completedSnapshot) {
+    const missedQuestions = completedSnapshot.drillState.missedIds
+      .map((id) => questionMap[id])
+      .filter((q): q is Question => Boolean(q));
+
+    return (
+      <SessionSummaryPanel
+        sessionTitle={completedSnapshot.title}
+        drillState={completedSnapshot.drillState}
+        endingStreak={completedSnapshot.endingStreak}
+        missedQuestions={missedQuestions}
+        onRetryMissed={() => void handleRetryMissed()}
+        onFinishAndLeave={() => void handleFinishAndLeave()}
+      />
+    );
+  }
+
   if (!activeDrillSession || !drillState) {
     return (
       <div className="mx-auto max-w-2xl px-4 py-12">
@@ -716,6 +837,7 @@ export function SessionView() {
       <SessionSummaryPanel
         sessionTitle={activeDrillSession.title}
         drillState={drillState}
+        endingStreak={sessionStreak}
         missedQuestions={missedQuestions}
         onRetryMissed={() => void handleRetryMissed()}
         onFinishAndLeave={() => void handleFinishAndLeave()}

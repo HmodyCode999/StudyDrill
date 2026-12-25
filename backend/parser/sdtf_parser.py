@@ -17,20 +17,57 @@ OPTION_LETTERS = "ABCDEFGH"
 _SUBJECT_HEADER_RE = re.compile(r"^\s*#\s*Subject\s*:\s*(.+?)\s*$", re.IGNORECASE)
 _CHAPTER_HEADER_RE = re.compile(r"^\s*##\s*Chapter\s*:\s*(.+?)\s*$", re.IGNORECASE)
 _TOPIC_HEADER_RE = re.compile(r"^\s*###\s*Topic\s*:\s*(.+?)\s*$", re.IGNORECASE)
+_MALFORMED_HEADER_RE = re.compile(
+    r"^\s*(#{1,6})\s*(Subject|Chapter|Topic)(?:\s*:\s*(.*)|\s+(.*)|\s*)$",
+    re.IGNORECASE,
+)
+_MISSING_HASH_HEADER_RE = re.compile(
+    r"^\s*(Subject|Chapter|Topic)\s*:\s*(.*)$",
+    re.IGNORECASE,
+)
+_UNKNOWN_HASH_HEADER_RE = re.compile(r"^\s*(#{1,6})\s+(.+?)\s*$")
 
 _SUMMARY_RE = re.compile(r"^\s*Summary\s*:\s*(.+?)\s*$", re.IGNORECASE)
 _POINT_RE = re.compile(r"^\s*Point\s*:\s*(.+?)\s*$", re.IGNORECASE)
 _COMPARE_RE = re.compile(r"^\s*Compare\s*:\s*(.+?)\s*$", re.IGNORECASE)
 _TERM_RE = re.compile(r"^\s*Term\s*:\s*(.+?)\s*$", re.IGNORECASE)
+_EMPTY_PRIMER_DIRECTIVE_RE = re.compile(
+    r"^\s*(Summary|Point|Compare|Term)\s*:\s*$",
+    re.IGNORECASE,
+)
+_MALFORMED_PRIMER_DIRECTIVE_RE = re.compile(
+    r"^\s*(Summary|Point|Compare|Term)\s*([=\-\u2013])\s*(.*)$",
+    re.IGNORECASE,
+)
 
 _ID_TAG_RE = re.compile(r"^\s*\[@id\s*:\s*(.*?)\s*\]\s*$", re.IGNORECASE)
+_MALFORMED_ID_TAG_RE = re.compile(r"^\s*\[@id\b.*$", re.IGNORECASE)
 _Q_PREFIX_RE = re.compile(r"^\s*Q\s*:\s*(.+)$")
 _OPTION_RE = re.compile(r"^\s*(\*)?([A-H]):\s*(.*)$")
+_MALFORMED_OPTION_STAR_RE = re.compile(r"^\s*(\*\s+|\*{2,}\s*)([A-H]):\s*(.*)$")
+_MALFORMED_OPTION_DELIM_RE = re.compile(r"^\s*(\*)?([A-H])\s*([).\-\u2013])\s+(.+)$")
+_OPTION_OUT_OF_RANGE_RE = re.compile(r"^\s*(\*)?([I-PR-Z]):\s*(.*)$")
 _FEEDBACK_RE = re.compile(r"^\s*([a-h]):\s*(.*)$")
 _ORDER_RE = re.compile(r"^\s*(\d+): ?(.+)$")
+_MALFORMED_ORDER_DELIM_RE = re.compile(r"^\s*(\d+)\s*([).\-\u2013])\s+(.+)$")
+_NEXT_ORDER_LOOKAHEAD_RE = re.compile(r"^\s*\d+\s*[:).\-\u2013]\s+.+$")
 _BULLET_RE = re.compile(r"^\s*-\s+(.+)$")
+_EMPTY_BULLET_RE = re.compile(r"^\s*-\s*$")
 
 _ANS_RE = re.compile(r"^\s*(?:Ans|Answer)\s*:\s*(.+?)\s*$", re.IGNORECASE)
+_EMPTY_ANS_RE = re.compile(r"^\s*(Ans|Answer)\s*:\s*$", re.IGNORECASE)
+_EMPTY_META_DIRECTIVE_RE = re.compile(
+    r"^\s*(Ans|Answer|Explain|Hint|Ref|Tags|Source)\s*:\s*$",
+    re.IGNORECASE,
+)
+_ORPHAN_META_DIRECTIVE_RE = re.compile(
+    r"^\s*(Ans|Answer|Hint|Ref|Tags|Source)\s*:\s*(.+?)\s*$",
+    re.IGNORECASE,
+)
+_MALFORMED_META_DIRECTIVE_RE = re.compile(
+    r"^\s*(Ans|Answer|Explain|Hint|Ref|Tags|Source)(?:\s*([=\-\u2013])\s*(.*)|\s+(.+))$",
+    re.IGNORECASE,
+)
 _EXPLAIN_RE = re.compile(r"^\s*Explain\s*:\s*(.*)$", re.IGNORECASE)
 _HINT_RE = re.compile(r"^\s*Hint\s*:\s*(.*)$", re.IGNORECASE)
 _REF_RE = re.compile(r"^\s*Ref\s*:\s*(.*)$", re.IGNORECASE)
@@ -148,13 +185,81 @@ def _strip_outer_fence(raw_text: str) -> tuple[str, int]:
     return text, 0
 
 
-def _make_diagnostic(severity: str, code: str, line: int, message: str) -> dict[str, Any]:
-    return {
+_DIAG_CATEGORY_BY_CODE: dict[str, str] = {
+    "MISSING_PROMPT": "structure",
+    "TOO_FEW_OPTIONS": "structure",
+    "TOO_FEW_ORDER_ITEMS": "structure",
+    "UNRECOGNIZED_QUESTION_BLOCK": "structure",
+    "MALFORMED_HEADER": "structure",
+    "UNKNOWN_HEADER_SYNTAX": "structure",
+    "ANSWER_CONFLICT": "answer",
+    "MISSING_ANSWER": "answer",
+    "INVALID_ANSWER_LETTER": "answer",
+    "ANSWER_LENGTH_BIAS": "style",
+    "NON_CONTIGUOUS_OPTION_LETTERS": "style",
+    "NON_SEQUENTIAL_ORDER_NUMBERS": "style",
+    "DUPLICATE_QUESTION": "style",
+    "DUPLICATE_OPTION_FEEDBACK": "style",
+    "ORPHAN_PRIMER_DIRECTIVE": "directive",
+    "ORPHAN_QUESTION_DIRECTIVE": "directive",
+    "EMPTY_DIRECTIVE_VALUE": "directive",
+    "MALFORMED_DIRECTIVE": "directive",
+    "MALFORMED_COMPARE_DIRECTIVE": "directive",
+    "INVALID_ID_TAG": "syntax",
+    "MALFORMED_ID_TAG": "syntax",
+    "MIXED_QUESTION_SYNTAX": "syntax",
+    "DUPLICATE_OPTION_LETTER": "syntax",
+    "DUPLICATE_OPTION": "syntax",
+    "ORPHAN_OPTION_FEEDBACK": "syntax",
+    "EMPTY_FEEDBACK_TEXT": "syntax",
+    "MALFORMED_OPTION_STAR": "syntax",
+    "MALFORMED_OPTION_DELIMITER": "syntax",
+    "OPTION_LETTER_OUT_OF_RANGE": "syntax",
+    "EMPTY_OPTION_TEXT": "syntax",
+    "MALFORMED_ORDER_DELIMITER": "syntax",
+    "EMPTY_BULLET_TEXT": "syntax",
+    "UNEXPECTED_LINE": "syntax",
+}
+
+
+def _line_span(raw_line: str, token: str | None = None) -> tuple[int, int, str]:
+    """Return 1-based `(column, end_column, offending_text)` for a line or token."""
+    stripped = raw_line.strip()
+    if token:
+        idx = raw_line.find(token)
+        if idx >= 0:
+            return idx + 1, idx + 1 + len(token), token
+    leading = len(raw_line) - len(raw_line.lstrip())
+    if not stripped:
+        return 1, max(2, len(raw_line) + 1), raw_line
+    return leading + 1, leading + 1 + len(stripped), stripped
+
+
+def _make_diagnostic(
+    severity: str,
+    code: str,
+    line: int,
+    message: str,
+    *,
+    column: int | None = None,
+    end_column: int | None = None,
+    offending_text: str | None = None,
+    category: str | None = None,
+) -> dict[str, Any]:
+    diag: dict[str, Any] = {
         "severity": severity,
         "code": code,
         "line": int(line),
         "message": message,
+        "category": category or _DIAG_CATEGORY_BY_CODE.get(code, "syntax"),
     }
+    if column is not None:
+        diag["column"] = int(column)
+    if end_column is not None:
+        diag["end_column"] = int(end_column)
+    if offending_text is not None:
+        diag["offending_text"] = offending_text
+    return diag
 
 
 def _check_answer_length_bias(
@@ -480,12 +585,14 @@ def _finalize_block(
         payload = {"accepted": accepted}
         return _build_question_dto(block, "short", prompt, payload, explanation)
 
+    snippet = prompt[:60]
     errors.append(
         _make_diagnostic(
             "error",
             "UNRECOGNIZED_QUESTION_BLOCK",
             block.start_line,
-            "Question prompt has no options, 'Ans:', ordering steps, or flashcard bullets.",
+            "Incomplete text block: expected options (A:/B:), an answer line (Ans:), ordering steps (1:/2:), or flashcard bullets (- ).",
+            offending_text=snippet,
         )
     )
     return None
@@ -775,14 +882,93 @@ def parse_sdtf(
             current_topic = topic_obj
             continue
 
+        # Malformed Subject / Chapter / Topic header (wrong # count, missing :, or empty title)
+        m_bad_hdr = _MALFORMED_HEADER_RE.match(raw_line)
+        if m_bad_hdr:
+            flush_block()
+            kind_lower = m_bad_hdr.group(2).lower()
+            expected_prefix = (
+                "# Subject:"
+                if kind_lower == "subject"
+                else "## Chapter:"
+                if kind_lower == "chapter"
+                else "### Topic:"
+            )
+            col, end_col, snippet = _line_span(raw_line)
+            errors.append(
+                _make_diagnostic(
+                    "error",
+                    "MALFORMED_HEADER",
+                    line_no,
+                    f"Malformed header {snippet!r}; expected '{expected_prefix} <title>'.",
+                    column=col,
+                    end_column=end_col,
+                    offending_text=snippet,
+                )
+            )
+            continue
+
+        # Header missing '#' prefix (e.g. `Subject: Math`, `Chapter: Intro`, `Topic: Basics`)
+        if block is None or (not block.prompt_lines and not block.has_body_or_meta):
+            m_no_hash = _MISSING_HASH_HEADER_RE.match(raw_line)
+            if m_no_hash:
+                flush_block()
+                kind_lower = m_no_hash.group(1).lower()
+                expected_prefix = (
+                    "# Subject:"
+                    if kind_lower == "subject"
+                    else "## Chapter:"
+                    if kind_lower == "chapter"
+                    else "### Topic:"
+                )
+                col, end_col, snippet = _line_span(raw_line)
+                errors.append(
+                    _make_diagnostic(
+                        "error",
+                        "MALFORMED_HEADER",
+                        line_no,
+                        f"Header {snippet!r} is missing its '#' prefix; expected '{expected_prefix} <title>'.",
+                        column=col,
+                        end_column=end_col,
+                        offending_text=snippet,
+                    )
+                )
+                continue
+
+            m_unknown_hdr = _UNKNOWN_HASH_HEADER_RE.match(raw_line)
+            if m_unknown_hdr:
+                flush_block()
+                col, end_col, snippet = _line_span(raw_line)
+                errors.append(
+                    _make_diagnostic(
+                        "error",
+                        "UNKNOWN_HEADER_SYNTAX",
+                        line_no,
+                        f"Unrecognized header {snippet!r}; use '# Subject:', '## Chapter:', or '### Topic:'.",
+                        column=col,
+                        end_column=end_col,
+                        offending_text=snippet,
+                    )
+                )
+                continue
+
         # Round-trip question ID fingerprint [@id: ...]
         m = _ID_TAG_RE.match(raw_line)
         if m:
             flush_block()
             raw_id = m.group(1).strip()
             if not raw_id:
+                col, end_col, snippet = _line_span(raw_line)
                 errors.append(
-                    _make_diagnostic("error", "INVALID_ID_TAG", line_no, "Empty [@id:] tag.")
+                    _make_diagnostic(
+                        "error",
+                        "INVALID_ID_TAG",
+                        line_no,
+                        "Empty [@id:] tag.",
+                        column=col,
+                        end_column=end_col,
+                        offending_text=snippet,
+                    )
                 )
                 continue
             block = _QuestionBlock(
@@ -795,9 +981,62 @@ def parse_sdtf(
             )
             continue
 
+        m_bad_id = _MALFORMED_ID_TAG_RE.match(raw_line)
+        if m_bad_id:
+            flush_block()
+            col, end_col, snippet = _line_span(raw_line)
+            errors.append(
+                _make_diagnostic(
+                    "error",
+                    "MALFORMED_ID_TAG",
+                    line_no,
+                    f"Malformed [@id] tag {snippet!r}; expected '[@id: question-id]'.",
+                    column=col,
+                    end_column=end_col,
+                    offending_text=snippet,
+                )
+            )
+            continue
+
         # Topic primer & glossary directives (only outside an unfinished question prompt)
         in_fresh_question = block is not None and not block.has_body_or_meta
         if not in_fresh_question:
+            m_empty_dir = _EMPTY_PRIMER_DIRECTIVE_RE.match(raw_line)
+            if m_empty_dir:
+                flush_block()
+                directive_name = f"{m_empty_dir.group(1)}:"
+                col, end_col, snippet = _line_span(raw_line, directive_name)
+                errors.append(
+                    _make_diagnostic(
+                        "error",
+                        "EMPTY_DIRECTIVE_VALUE",
+                        line_no,
+                        f"Directive '{directive_name}' is missing its value.",
+                        column=col,
+                        end_column=end_col,
+                        offending_text=snippet,
+                    )
+                )
+                continue
+            m_bad_pdir = _MALFORMED_PRIMER_DIRECTIVE_RE.match(raw_line)
+            if m_bad_pdir:
+                flush_block()
+                kw = m_bad_pdir.group(1)
+                bad_delim = m_bad_pdir.group(2)
+                bad_tok = f"{kw} {bad_delim}" if f"{kw} {bad_delim}" in raw_line else f"{kw}{bad_delim}"
+                col, end_col, snippet = _line_span(raw_line, bad_tok)
+                errors.append(
+                    _make_diagnostic(
+                        "error",
+                        "MALFORMED_DIRECTIVE",
+                        line_no,
+                        f"Use colon ':' after directive ('{kw}: ...') instead of '{bad_delim}'.",
+                        column=col,
+                        end_column=end_col,
+                        offending_text=snippet,
+                    )
+                )
+                continue
             m_sum = _SUMMARY_RE.match(raw_line)
             if m_sum:
                 flush_block()
@@ -853,6 +1092,19 @@ def parse_sdtf(
                         ensure_primer(current_topic)["compare"].append(
                             {"a": a_val, "b": b_val, "diff": diff_val}
                         )
+                    else:
+                        col, end_col, snippet = _line_span(raw_line)
+                        warnings.append(
+                            _make_diagnostic(
+                                "warning",
+                                "MALFORMED_COMPARE_DIRECTIVE",
+                                line_no,
+                                "Compare: directive is missing '|' separator (expected 'Compare: A vs B | difference').",
+                                column=col,
+                                end_column=end_col,
+                                offending_text=snippet,
+                            )
+                        )
                 continue
 
             m_term = _TERM_RE.match(raw_line)
@@ -882,31 +1134,74 @@ def parse_sdtf(
                 qb.prompt_lines.append(m_q.group(1).strip())
                 continue
 
+        # Malformed star prefix before option: `* B: ...` or `**B: ...`
+        m_bad_star = _MALFORMED_OPTION_STAR_RE.match(raw_line)
+        if m_bad_star:
+            bad_tok = f"{m_bad_star.group(1)}{m_bad_star.group(2)}:"
+            col, end_col, snippet = _line_span(raw_line, bad_tok)
+            errors.append(
+                _make_diagnostic(
+                    "error",
+                    "MALFORMED_OPTION_STAR",
+                    line_no,
+                    f"Malformed correct-answer marker {bad_tok!r}; write '*{m_bad_star.group(2)}:' without spaces or extra stars.",
+                    column=col,
+                    end_column=end_col,
+                    offending_text=snippet,
+                )
+            )
+            qb.has_fatal_error = True
+            continue
+
         # Uppercase option line: A: ... or *B: ...
         m_opt = _OPTION_RE.match(raw_line)
         if m_opt:
             starred = bool(m_opt.group(1))
             letter = m_opt.group(2)
             opt_text = m_opt.group(3).strip()
+            marker = f"*{letter}:" if starred else f"{letter}:"
+            if not opt_text:
+                col, end_col, snippet = _line_span(raw_line, marker)
+                errors.append(
+                    _make_diagnostic(
+                        "error",
+                        "EMPTY_OPTION_TEXT",
+                        line_no,
+                        f"Option '{marker}' has no text after the colon.",
+                        column=col,
+                        end_column=end_col,
+                        offending_text=snippet,
+                    )
+                )
+                qb.has_fatal_error = True
+                continue
             if qb.body_kind not in (None, "choice"):
+                col, end_col, snippet = _line_span(raw_line, marker)
                 errors.append(
                     _make_diagnostic(
                         "error",
                         "MIXED_QUESTION_SYNTAX",
                         line_no,
                         f"Cannot mix option '{letter}:' with '{qb.body_kind}' syntax.",
+                        column=col,
+                        end_column=end_col,
+                        offending_text=snippet,
                     )
                 )
                 qb.has_fatal_error = True
                 continue
             qb.body_kind = "choice"
             if letter in qb.options_by_letter:
+                col, end_col, snippet = _line_span(raw_line, marker)
                 errors.append(
                     _make_diagnostic(
                         "error",
                         "DUPLICATE_OPTION_LETTER",
                         line_no,
                         f"Duplicate option letter '{letter}:' in the same question.",
+                        column=col,
+                        end_column=end_col,
+                        offending_text=snippet,
                     )
                 )
                 qb.has_fatal_error = True
@@ -914,12 +1209,16 @@ def parse_sdtf(
             norm_opt = _normalize_option_text(opt_text)
             if norm_opt in qb.option_norm_texts:
                 first_opt_line = qb.option_norm_texts[norm_opt]
+                col, end_col, snippet = _line_span(raw_line, opt_text)
                 errors.append(
                     _make_diagnostic(
                         "error",
                         "DUPLICATE_OPTION",
                         line_no,
                         f"Duplicate option text {opt_text!r} (already declared at line {first_opt_line}).",
+                        column=col,
+                        end_column=end_col,
+                        offending_text=snippet,
                     )
                 )
                 qb.has_fatal_error = True
@@ -929,29 +1228,97 @@ def parse_sdtf(
             qb.options.append(_OptionEntry(letter=letter, text=opt_text, starred=starred, line=line_no))
             continue
 
+        # Option letter outside A-H inside a choice block
+        if qb.body_kind == "choice":
+            m_oor = _OPTION_OUT_OF_RANGE_RE.match(raw_line)
+            if m_oor:
+                bad_letter = m_oor.group(2)
+                bad_tok = f"{'*' if m_oor.group(1) else ''}{bad_letter}:"
+                col, end_col, snippet = _line_span(raw_line, bad_tok)
+                errors.append(
+                    _make_diagnostic(
+                        "error",
+                        "OPTION_LETTER_OUT_OF_RANGE",
+                        line_no,
+                        f"Option letter '{bad_letter}:' is out of range (supported options: A: to H:).",
+                        column=col,
+                        end_column=end_col,
+                        offending_text=snippet,
+                    )
+                )
+                qb.has_fatal_error = True
+                continue
+
+        # Wrong option delimiter like `A) text`, `B. text`, `*C - text`
+        if qb.prompt_lines or qb.body_kind == "choice":
+            m_bad_delim = _MALFORMED_OPTION_DELIM_RE.match(raw_line)
+            if m_bad_delim:
+                star = "*" if m_bad_delim.group(1) else ""
+                letter = m_bad_delim.group(2)
+                delim = m_bad_delim.group(3)
+                bad_tok = f"{star}{letter}{delim}"
+                col, end_col, snippet = _line_span(raw_line, bad_tok)
+                errors.append(
+                    _make_diagnostic(
+                        "error",
+                        "MALFORMED_OPTION_DELIMITER",
+                        line_no,
+                        f"Use colon ':' after option letter ('{star}{letter}:') instead of '{delim}'.",
+                        column=col,
+                        end_column=end_col,
+                        offending_text=snippet,
+                    )
+                )
+                qb.has_fatal_error = True
+                continue
+
         # Lowercase per-option feedback line: a: ..., b: ..., etc.
         m_fb = _FEEDBACK_RE.match(raw_line)
         if m_fb and qb.prompt_lines:
             fb_letter = m_fb.group(1).upper()
             fb_text = m_fb.group(2).strip()
+            raw_fb_tok = f"{m_fb.group(1)}:"
             if fb_letter not in qb.options_by_letter:
+                col, end_col, snippet = _line_span(raw_line, raw_fb_tok)
                 errors.append(
                     _make_diagnostic(
                         "error",
                         "ORPHAN_OPTION_FEEDBACK",
                         line_no,
                         f"Feedback '{m_fb.group(1)}:' has no matching uppercase option '{fb_letter}:'.",
+                        column=col,
+                        end_column=end_col,
+                        offending_text=snippet,
+                    )
+                )
+                qb.has_fatal_error = True
+                continue
+            if not fb_text:
+                col, end_col, snippet = _line_span(raw_line, raw_fb_tok)
+                errors.append(
+                    _make_diagnostic(
+                        "error",
+                        "EMPTY_FEEDBACK_TEXT",
+                        line_no,
+                        f"Feedback '{m_fb.group(1)}:' has no explanation text after the colon.",
+                        column=col,
+                        end_column=end_col,
+                        offending_text=snippet,
                     )
                 )
                 qb.has_fatal_error = True
                 continue
             if fb_letter in qb.option_feedback:
+                col, end_col, snippet = _line_span(raw_line, raw_fb_tok)
                 warnings.append(
                     _make_diagnostic(
                         "warning",
                         "DUPLICATE_OPTION_FEEDBACK",
                         line_no,
                         f"Duplicate feedback for option '{fb_letter}:'; keeping latest.",
+                        column=col,
+                        end_column=end_col,
+                        offending_text=snippet,
                     )
                 )
             qb.option_feedback[fb_letter] = fb_text
@@ -961,12 +1328,17 @@ def parse_sdtf(
         m_ord = _ORDER_RE.match(raw_line)
         if m_ord:
             if qb.body_kind not in (None, "order"):
+                tok = f"{m_ord.group(1)}:"
+                col, end_col, snippet = _line_span(raw_line, tok)
                 errors.append(
                     _make_diagnostic(
                         "error",
                         "MIXED_QUESTION_SYNTAX",
                         line_no,
                         f"Cannot mix ordering step '{m_ord.group(1)}:' with '{qb.body_kind}' syntax.",
+                        column=col,
+                        end_column=end_col,
+                        offending_text=snippet,
                     )
                 )
                 qb.has_fatal_error = True
@@ -975,16 +1347,44 @@ def parse_sdtf(
             qb.order_items.append((int(m_ord.group(1)), m_ord.group(2).rstrip(), line_no))
             continue
 
+        # Wrong ordering delimiter like `1. Step` or `2) Step`
+        if qb.prompt_lines:
+            m_bad_ord = _MALFORMED_ORDER_DELIM_RE.match(raw_line)
+            if m_bad_ord:
+                next_line = lines[idx + 1] if idx + 1 < len(lines) else ""
+                if qb.body_kind == "order" or _NEXT_ORDER_LOOKAHEAD_RE.match(next_line):
+                    num_str = m_bad_ord.group(1)
+                    delim = m_bad_ord.group(2)
+                    bad_tok = f"{num_str}{delim}"
+                    col, end_col, snippet = _line_span(raw_line, bad_tok)
+                    errors.append(
+                        _make_diagnostic(
+                            "error",
+                            "MALFORMED_ORDER_DELIMITER",
+                            line_no,
+                            f"Use colon ':' for ordering steps ('{num_str}: ...') instead of '{delim}'.",
+                            column=col,
+                            end_column=end_col,
+                            offending_text=snippet,
+                        )
+                    )
+                    qb.has_fatal_error = True
+                    continue
+
         # Flashcard bullet: - ...
         m_bul = _BULLET_RE.match(raw_line)
         if m_bul:
             if qb.body_kind not in (None, "flash"):
+                col, end_col, snippet = _line_span(raw_line, "-")
                 errors.append(
                     _make_diagnostic(
                         "error",
                         "MIXED_QUESTION_SYNTAX",
                         line_no,
                         f"Cannot mix flashcard bullet '-' with '{qb.body_kind}' syntax.",
+                        column=col,
+                        end_column=end_col,
+                        offending_text=snippet,
                     )
                 )
                 qb.has_fatal_error = True
@@ -993,9 +1393,80 @@ def parse_sdtf(
             qb.flash_bullets.append((m_bul.group(1).strip(), line_no))
             continue
 
+        if (qb.prompt_lines or qb.body_kind == "flash") and _EMPTY_BULLET_RE.match(raw_line):
+            col, end_col, snippet = _line_span(raw_line, "-")
+            errors.append(
+                _make_diagnostic(
+                    "error",
+                    "EMPTY_BULLET_TEXT",
+                    line_no,
+                    "Flashcard bullet '-' has no text.",
+                    column=col,
+                    end_column=end_col,
+                    offending_text=snippet,
+                )
+            )
+            qb.has_fatal_error = True
+            continue
+
+        # Empty or orphan question metadata directives appearing before any prompt
+        if not qb.prompt_lines:
+            m_empty_meta = _EMPTY_META_DIRECTIVE_RE.match(raw_line)
+            if m_empty_meta:
+                directive_name = f"{m_empty_meta.group(1)}:"
+                col, end_col, snippet = _line_span(raw_line, directive_name)
+                errors.append(
+                    _make_diagnostic(
+                        "error",
+                        "EMPTY_DIRECTIVE_VALUE",
+                        line_no,
+                        f"Directive '{directive_name}' is missing its value.",
+                        column=col,
+                        end_column=end_col,
+                        offending_text=snippet,
+                    )
+                )
+                qb.has_fatal_error = True
+                continue
+            m_orphan_meta = _ORPHAN_META_DIRECTIVE_RE.match(raw_line)
+            if m_orphan_meta:
+                directive_name = f"{m_orphan_meta.group(1)}:"
+                col, end_col, snippet = _line_span(raw_line, directive_name)
+                errors.append(
+                    _make_diagnostic(
+                        "error",
+                        "ORPHAN_QUESTION_DIRECTIVE",
+                        line_no,
+                        f"Directive '{directive_name}' appeared without a question prompt above it.",
+                        column=col,
+                        end_column=end_col,
+                        offending_text=snippet,
+                    )
+                )
+                qb.has_fatal_error = True
+                continue
+
         # Question metadata lines (ONLY recognized after at least one prompt line exists,
         # so real prompts starting with 'Explain: ...' like bdp-61 parse cleanly as prompts!)
         if qb.prompt_lines:
+            m_empty_ans = _EMPTY_ANS_RE.match(raw_line)
+            if m_empty_ans:
+                directive_name = f"{m_empty_ans.group(1)}:"
+                col, end_col, snippet = _line_span(raw_line, directive_name)
+                errors.append(
+                    _make_diagnostic(
+                        "error",
+                        "EMPTY_DIRECTIVE_VALUE",
+                        line_no,
+                        f"Directive '{directive_name}' is missing its answer value.",
+                        column=col,
+                        end_column=end_col,
+                        offending_text=snippet,
+                    )
+                )
+                qb.has_fatal_error = True
+                continue
+
             m_ans = _ANS_RE.match(raw_line)
             if m_ans:
                 qb.ans_value = m_ans.group(1).strip()
@@ -1004,28 +1475,130 @@ def parse_sdtf(
 
             m_exp = _EXPLAIN_RE.match(raw_line)
             if m_exp:
-                qb.explanation_lines.append(m_exp.group(1).strip())
+                exp_val = m_exp.group(1).strip()
+                if not exp_val:
+                    col, end_col, snippet = _line_span(raw_line, "Explain:")
+                    errors.append(
+                        _make_diagnostic(
+                            "error",
+                            "EMPTY_DIRECTIVE_VALUE",
+                            line_no,
+                            "Directive 'Explain:' is missing its value.",
+                            column=col,
+                            end_column=end_col,
+                            offending_text=snippet,
+                        )
+                    )
+                    qb.has_fatal_error = True
+                    continue
+                qb.explanation_lines.append(exp_val)
                 continue
 
             m_hint = _HINT_RE.match(raw_line)
             if m_hint:
-                qb.hint = m_hint.group(1).strip()
+                hint_val = m_hint.group(1).strip()
+                if not hint_val:
+                    col, end_col, snippet = _line_span(raw_line, "Hint:")
+                    errors.append(
+                        _make_diagnostic(
+                            "error",
+                            "EMPTY_DIRECTIVE_VALUE",
+                            line_no,
+                            "Directive 'Hint:' is missing its value.",
+                            column=col,
+                            end_column=end_col,
+                            offending_text=snippet,
+                        )
+                    )
+                    qb.has_fatal_error = True
+                    continue
+                qb.hint = hint_val
                 continue
 
             m_ref = _REF_RE.match(raw_line)
             if m_ref:
-                qb.ref = m_ref.group(1).strip()
+                ref_val = m_ref.group(1).strip()
+                if not ref_val:
+                    col, end_col, snippet = _line_span(raw_line, "Ref:")
+                    errors.append(
+                        _make_diagnostic(
+                            "error",
+                            "EMPTY_DIRECTIVE_VALUE",
+                            line_no,
+                            "Directive 'Ref:' is missing its value.",
+                            column=col,
+                            end_column=end_col,
+                            offending_text=snippet,
+                        )
+                    )
+                    qb.has_fatal_error = True
+                    continue
+                qb.ref = ref_val
                 continue
 
             m_tags = _TAGS_RE.match(raw_line)
             if m_tags:
                 raw_tags = re.split(r"[,،]", m_tags.group(1))
-                qb.tags = [t.strip() for t in raw_tags if t.strip()]
+                parsed_tags = [t.strip() for t in raw_tags if t.strip()]
+                if not parsed_tags:
+                    col, end_col, snippet = _line_span(raw_line, "Tags:")
+                    errors.append(
+                        _make_diagnostic(
+                            "error",
+                            "EMPTY_DIRECTIVE_VALUE",
+                            line_no,
+                            "Directive 'Tags:' is missing its value.",
+                            column=col,
+                            end_column=end_col,
+                            offending_text=snippet,
+                        )
+                    )
+                    qb.has_fatal_error = True
+                    continue
+                qb.tags = parsed_tags
                 continue
 
             m_src = _SOURCE_RE.match(raw_line)
             if m_src:
-                qb.source = m_src.group(1).strip()
+                src_val = m_src.group(1).strip()
+                if not src_val:
+                    col, end_col, snippet = _line_span(raw_line, "Source:")
+                    errors.append(
+                        _make_diagnostic(
+                            "error",
+                            "EMPTY_DIRECTIVE_VALUE",
+                            line_no,
+                            "Directive 'Source:' is missing its value.",
+                            column=col,
+                            end_column=end_col,
+                            offending_text=snippet,
+                        )
+                    )
+                    qb.has_fatal_error = True
+                    continue
+                qb.source = src_val
+                continue
+
+            # Malformed question directive missing ':' (e.g. `Ref = Slide 2`, `Ans B`, `Hint check`)
+            m_bad_meta = _MALFORMED_META_DIRECTIVE_RE.match(raw_line)
+            if m_bad_meta and (
+                m_bad_meta.group(2) is not None
+                or (qb.has_body_or_meta and not qb.explanation_lines)
+            ):
+                kw = m_bad_meta.group(1)
+                col, end_col, snippet = _line_span(raw_line)
+                errors.append(
+                    _make_diagnostic(
+                        "error",
+                        "MALFORMED_DIRECTIVE",
+                        line_no,
+                        f"Directive '{kw}' is missing a colon ':' (expected '{kw}: <value>').",
+                        column=col,
+                        end_column=end_col,
+                        offending_text=snippet,
+                    )
+                )
+                qb.has_fatal_error = True
                 continue
 
         # Prompt text line (or multi-line prompt continuation before body starts)
@@ -1034,12 +1607,16 @@ def parse_sdtf(
         elif qb.explanation_lines:
             qb.explanation_lines.append(stripped)
         else:
+            col, end_col, snippet = _line_span(raw_line)
             errors.append(
                 _make_diagnostic(
                     "error",
                     "UNEXPECTED_LINE",
                     line_no,
                     f"Unexpected line inside question block: {stripped!r}",
+                    column=col,
+                    end_column=end_col,
+                    offending_text=snippet,
                 )
             )
             qb.has_fatal_error = True

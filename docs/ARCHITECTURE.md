@@ -1,4 +1,4 @@
-# StudyDrill v3.0 — System Architecture
+# StudyDrill v3.1: System Architecture
 
 > [Back to README](../README.md) &bull; [Next: SDTF v1 Specification &rarr;](./SDTF_SPECIFICATION.md)
 
@@ -72,9 +72,10 @@ flowchart TB
    - Resolves two distinct roots so frozen executables work cleanly without ever writing into read-only install directories:
      - `resource_root` (`get_resource_root()`): `sys._MEIPASS` under PyInstaller (`_internal/` in `--onedir` or temp dir in `--onefile`), executable directory under Nuitka `--standalone`, or repository root in dev mode. Used for read-only bundled assets (`frontend/dist`, `backend/db/migrations`, `backend/prompts/sdtf_guide.md`, `AI.md`).
      - `data_dir` (`resolve_data_dir()`): Explicit `--data-dir` &rarr; `STUDYDRILL_DATA_DIR` &rarr; `--portable` (`<exe_dir>/portable_data`) &rarr; `%LOCALAPPDATA%\StudyDrill` on Windows. Used for all writable state (`studydrill.db`, `logs/`, `backups/`, `instance_lock.json`, `webview_storage/`).
-2. **Single-Instance Lock (`backend/single_instance.py`):**
+2. **Single-Instance Lock & External File IPC (`backend/single_instance.py`, `backend/file_association.py`):**
    - Acquires a scoped Win32 Named Mutex (`Local\StudyDrill_SingleInstance_v3`, hashed per directory in portable mode).
-   - If another instance is already running, sends a loopback IPC focus signal to wake and foreground the existing window cleanly without un-maximizing it, then exits with code `0`.
+   - If another instance is already running, sends a loopback IPC focus signal (carrying any `.sdtf` file paths from `argv`) to wake the existing window and dispatch `studydrill:external-file-pending` into the WebView, then exits with code `0`.
+   - On Windows startup, `backend/file_association.py` ensures HKCU `.sdtf` ProgID (`StudyDrill.SDTF.1`, **StudyDrill Text Format (.sdtf)**), adds `.txt` and `.md` to `Applications\StudyDrill.exe\SupportedTypes` and `OpenWithProgids` (read-only on open, without taking over their default handler), syncs relocated executable paths automatically, and persists `sdtf-file.ico` under `<data_dir>/icons/`, invoking `SHChangeNotify` only when registry entries change.
 3. **Database Initialization & Migrations (`backend/db/`):**
    - Opens `DatabaseManager(config.db_path)` with strict WAL & foreign-key PRAGMAs.
    - Runs idempotent SQL migrations from `backend/db/migrations/` (verified via SHA-256 checksums in `schema_migrations`).
@@ -116,14 +117,14 @@ export interface ApiEnvelope<T> {
 | :--- | :--- | :--- |
 | **Health & Window** | `ping`, `get_preferences`, `set_preference`, `set_window_theme` | Boot hydration, persisted UI prefs, native DWM titlebar sync |
 | **Catalog CRUD** | `list_subjects`, `get_subject_detail`, `create_subject`, `update_subject`, `list_chapters`, `get_chapter_detail`, `create_chapter`, `update_chapter`, `reorder_entities` | Subject, chapter, and topic hierarchy + mastery summaries |
-| **Questions & Study** | `list_questions`, `create_question`, `update_question`, `toggle_question_flag`, `bulk_reset_progress`, `record_attempt`, `get_active_session`, `save_active_session`, `clear_active_session` | Active drill engine, mastery updates, auto-saved resumable sessions |
+| **Questions & Study** | `list_questions`, `create_question`, `update_question`, `toggle_question_flag`, `bulk_reset_progress`, `record_attempt`, `get_study_analytics`, `get_active_session`, `save_active_session`, `clear_active_session` | Active drill engine, mastery updates, persistent daily streaks & 24h+ retention analytics, auto-saved resumable sessions |
 | **Primers & Glossary** | `upsert_topic_primer`, `list_glossary`, `upsert_glossary_term`, `get_confused_terms` | Topic primers, chapter glossary, Confused Terms Radar |
 | **Mock Exams** | `submit_mock_exam`, `list_mock_exams`, `get_mock_exam` | Timed exam grading, topic breakdown, historical exam archive |
-| **SDTF & Smart Sync** | `export_sdtf`, `import_sdtf`, `preview_sdtf_sync`, `apply_sdtf_sync` | Plain-text authoring, dry-run diff preview, progress-preserving sync |
+| **SDTF & Smart Sync** | `export_sdtf`, `import_sdtf`, `preview_sdtf_sync`, `apply_sdtf_sync` | Plain-text authoring, dry-run diff preview, safe internal auto-save & progress-preserving sync |
 | **AI Bridge & Help** | `build_ai_prompt`, `get_ai_guide`, `get_app_help_doc` | Context-aware AI prompts, internal SDTF spec, root `AI.md` app map |
-| **Structure Ops** | `split_chapter`, `merge_chapters`, `merge_topics` | Safe structural refactors with automatic pre-op snapshots |
+| **Structure Ops** | `move_chapter`, `split_chapter`, `merge_chapters`, `merge_topics` | Drag-and-drop cross-subject chapter moves (`ON UPDATE CASCADE`) and safe structural refactors with automatic pre-op snapshots |
 | **Lifecycle & Backups** | `archive_entity`, `trash_entity`, `restore_entity`, `purge_entity`, `list_lifecycle_items`, `create_snapshot`, `list_snapshots`, `restore_snapshot`, `export_full_backup`, `restore_full_backup` | Soft-delete lifecycle, snapshots, and portable `.sdbackup` files |
-| **Native File Dialogs** | `open_text_file`, `save_text_file`, `export_backup_file`, `import_backup_file` | Native OS file pickers via PyWebView |
+| **Native File Dialogs, Unsaved Guard & External `.sdtf`** | `open_text_dialog`, `save_text_dialog`, `consume_pending_external_file`, `open_external_sdtf`, `write_external_sdtf`, `save_external_sdtf_as`, `set_unsaved_changes`, `confirm_app_close`, `get_file_association_status`, `register_file_association` | Native OS file pickers, 2 MB hard file cap, manual external `.sdtf` save with `expected_mtime_ms` conflict detection, unsaved close guard, and HKCU Windows `.sdtf` / `.txt` / `.md` association |
 
 ---
 
@@ -137,7 +138,7 @@ export interface ApiEnvelope<T> {
 - `PRAGMA cache_size = -16000;` (16 MiB page cache)
 - Serialized access via `threading.RLock()` and atomic writes via `BEGIN IMMEDIATE` / nested `SAVEPOINT`.
 
-### Core Tables (`backend/db/migrations/001_initial_v3.sql`)
+### Core Tables (`001_initial_v3.sql` + `002_study_activity.sql`)
 
 | Table | Primary Key | Key Relationships & Role |
 | :--- | :--- | :--- |
@@ -148,6 +149,7 @@ export interface ApiEnvelope<T> {
 | `questions` | `id` | Composite FK `(chapter_id, subject_id) -> chapters(id, subject_id) ON UPDATE CASCADE ON DELETE CASCADE`; `topic_id -> topics(id) ON DELETE SET NULL`; stores `qtype`, `prompt`, `payload_json` (including per-option feedback), `explanation`, `hint`, `ref`, `tags_json`, `content_hash`, `answer_hash`, `is_starred`, `is_flagged` |
 | `glossary_terms` | `id` | Chapter-scoped vocabulary (`UNIQUE(chapter_id, term)`) |
 | `question_progress` | `question_id` | 1:1 with `questions(id)`; tracks `attempts`, `correct`, `wrong`, `streak`, `guessed_count`, `last_result`, `last_answered_at` |
+| `study_activity_log` | `id` | Append-only activity telemetry (`002_study_activity.sql`, zero `ON DELETE CASCADE`) storing `question_id`, `subject_id`, `chapter_id`, `topic_id`, `is_correct`, `is_guessed`, `answered_at`, `day_key` so daily streaks and 24h+ long-term retention survive content moves or deletions |
 | `active_sessions` | `id` | Auto-saved resumable `drill` and `mock` session state (`state_json`) |
 | `mock_exams` | `id` | Completed mock exam telemetry (`score_percent`, `duration_sec`, `elapsed_sec`, `results_json`, `topic_breakdown_json`) |
 | `snapshots` | `id` | Automatic pre-operation & manual snapshots (`json` or `sqlite_file`) |
@@ -155,10 +157,10 @@ export interface ApiEnvelope<T> {
 | `schema_migrations` / `seed_history` | `version` / `seed_name` | Migration & starter seed integrity audit trail |
 
 ### Hot-Path Indexes
-13 targeted B-Tree indexes cover all frequent queries without full table scans:
+Targeted B-Tree indexes cover all frequent queries without full table scans:
 - Ordering & lifecycle: `idx_subjects_status_order`, `idx_chapters_subject_status_order`, `idx_topics_chapter_status_order`, `idx_questions_chapter_status_order`
 - Filtering & deduplication: `idx_questions_subject_status`, `idx_questions_topic_status`, `idx_questions_content_hash`, `idx_questions_flags`
-- Glossary, mastery & history: `idx_glossary_chapter_status`, `idx_glossary_topic`, `idx_progress_streak_answered`, `idx_mock_exams_subject_completed`, `idx_snapshots_created`
+- Glossary, mastery, activity & history: `idx_glossary_chapter_status`, `idx_glossary_topic`, `idx_progress_streak_answered`, `idx_activity_day_key`, `idx_activity_question_time`, `idx_mock_exams_subject_completed`, `idx_snapshots_created`
 
 ---
 

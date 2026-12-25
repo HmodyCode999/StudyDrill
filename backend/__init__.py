@@ -1,3 +1,3 @@
-"""StudyDrill v3.0 desktop backend package."""
+"""StudyDrill v3.1 desktop backend package."""
 
-__version__ = "3.0.0"
+__version__ = "3.1.0"

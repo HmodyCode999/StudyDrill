@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { configureSoundEngine } from '@/engine/audio';
 import { runViewTransition } from '@/engine/platform/viewTransitions';
 import { lifecycleService } from '@/services';
+import type { ExternalSdtfFile } from '@/types';
 
 export type ThemeMode = 'dark' | 'light' | 'paper';
 
@@ -14,6 +15,7 @@ export type AppView =
   | 'subject'
   | 'chapter'
   | 'studio'
+  | 'external_file'
   | 'organize'
   | 'session'
   | 'mock'
@@ -59,6 +61,20 @@ export interface ToastMessage {
   action?: ToastAction;
 }
 
+export interface UnsavedChangesGuard {
+  id: string;
+  title: string;
+  description: string;
+  canSave: boolean;
+  onSave: () => Promise<boolean>;
+  onDiscard?: () => void;
+}
+
+export type PendingExitAction =
+  | { kind: 'navigate'; next: Partial<AppRoute> & { view: AppView } }
+  | { kind: 'open_external'; file: ExternalSdtfFile }
+  | { kind: 'close_app' };
+
 export interface UIState {
   theme: ThemeMode;
   sidebarCollapsed: boolean;
@@ -73,9 +89,22 @@ export interface UIState {
   soundEnabled: boolean;
   soundVolume: number;
   visualEffectsEnabled: boolean;
+  heraldicThemeEnabled: boolean;
   splashReplayNonce: number;
   globalLoader: GlobalLoaderState;
   toasts: ToastMessage[];
+  activeExternalFile: ExternalSdtfFile | null;
+  unsavedGuard: UnsavedChangesGuard | null;
+  pendingExitAction: PendingExitAction | null;
+
+  openExternalFile: (file: ExternalSdtfFile) => void;
+  updateActiveExternalFile: (patch: Partial<ExternalSdtfFile>) => void;
+  closeExternalFile: () => void;
+  setUnsavedGuard: (guard: UnsavedChangesGuard | null) => void;
+  requestAppClose: () => void;
+  cancelPendingExit: () => void;
+  resolvePendingExitDiscard: () => void;
+  resolvePendingExitSave: () => Promise<void>;
 
   setTheme: (theme: ThemeMode, persist?: boolean) => void;
   toggleTheme: () => void;
@@ -88,6 +117,7 @@ export interface UIState {
   toggleSoundEnabled: () => void;
   setSoundVolume: (volume: number, persist?: boolean) => void;
   setVisualEffectsEnabled: (enabled: boolean, persist?: boolean) => void;
+  setHeraldicThemeEnabled: (enabled: boolean, persist?: boolean) => void;
   triggerSplashReplay: () => void;
   showGlobalLoader: (label?: string) => void;
   hideGlobalLoader: () => void;
@@ -124,6 +154,8 @@ export function routeToHash(route: AppRoute): string {
   switch (route.view) {
     case 'studio':
       return qs ? `#/studio?${qs}` : '#/studio';
+    case 'external_file':
+      return '#/external-file';
     case 'organize':
       return qs ? `#/organize?${qs}` : '#/organize';
     case 'subject':
@@ -164,6 +196,14 @@ export function hashToRoute(hash: string): AppRoute | null {
       subjectId: params.get('subject'),
       chapterId: params.get('chapter'),
       topicId: params.get('topic'),
+    };
+  }
+  if (head === 'external-file' || head === 'external_file') {
+    return {
+      view: 'external_file',
+      subjectId: null,
+      chapterId: null,
+      topicId: null,
     };
   }
   if (head === 'organize') {
@@ -313,6 +353,7 @@ const STORAGE_KBD_HINTS_KEY = 'studydrill.ui.show_keyboard_hints';
 const STORAGE_SOUND_ENABLED_KEY = 'studydrill.audio.enabled';
 const STORAGE_SOUND_VOLUME_KEY = 'studydrill.audio.volume';
 const STORAGE_VISUAL_FX_KEY = 'studydrill.ui.visual_effects';
+const STORAGE_HERALDIC_THEME_KEY = 'studydrill.ui.heraldic_theme';
 
 function readBoolStorage(key: string, defaultVal: boolean): boolean {
   if (typeof window === 'undefined') return defaultVal;
@@ -504,9 +545,117 @@ export const useUIStore = create<UIState>((set, get) => ({
   soundEnabled: INITIAL_SOUND_ENABLED,
   soundVolume: INITIAL_SOUND_VOLUME,
   visualEffectsEnabled: readBoolStorage(STORAGE_VISUAL_FX_KEY, true),
+  heraldicThemeEnabled: readBoolStorage(STORAGE_HERALDIC_THEME_KEY, false),
   splashReplayNonce: 0,
   globalLoader: { visible: false },
   toasts: [],
+  activeExternalFile: null,
+  unsavedGuard: null,
+  pendingExitAction: null,
+
+  setUnsavedGuard: (guard) => {
+    const hadGuard = get().unsavedGuard !== null;
+    const hasGuard = guard !== null;
+    set({ unsavedGuard: guard });
+    if (hadGuard !== hasGuard && lifecycleService.isBridgePresent()) {
+      void lifecycleService.setHasUnsavedChanges(hasGuard).catch(() => {
+        // Non-blocking native close-guard sync
+      });
+    }
+  },
+
+  requestAppClose: () => {
+    const guard = get().unsavedGuard;
+    if (guard) {
+      set({ pendingExitAction: { kind: 'close_app' } });
+      return;
+    }
+    if (lifecycleService.isBridgePresent()) {
+      void lifecycleService.confirmAppClose().catch(() => {
+        // Fallback if window is already closing
+      });
+    }
+  },
+
+  cancelPendingExit: () => set({ pendingExitAction: null }),
+
+  resolvePendingExitDiscard: () => {
+    const action = get().pendingExitAction;
+    const guard = get().unsavedGuard;
+    guard?.onDiscard?.();
+    get().setUnsavedGuard(null);
+    set({ pendingExitAction: null });
+    if (!action) return;
+    if (action.kind === 'navigate') {
+      get().navigate(action.next);
+    } else if (action.kind === 'open_external') {
+      set({ activeExternalFile: action.file });
+      get().navigate({ view: 'external_file' });
+    } else if (action.kind === 'close_app') {
+      if (lifecycleService.isBridgePresent()) {
+        void lifecycleService.confirmAppClose().catch(() => {
+          // Best-effort native close
+        });
+      }
+    }
+  },
+
+  resolvePendingExitSave: async () => {
+    const action = get().pendingExitAction;
+    const guard = get().unsavedGuard;
+    if (!guard) {
+      set({ pendingExitAction: null });
+      return;
+    }
+    const ok = await guard.onSave();
+    if (!ok) {
+      // Keep user on current screen so they can fix errors or resolve conflict
+      set({ pendingExitAction: null });
+      return;
+    }
+    get().setUnsavedGuard(null);
+    set({ pendingExitAction: null });
+    if (!action) return;
+    if (action.kind === 'navigate') {
+      get().navigate(action.next);
+    } else if (action.kind === 'open_external') {
+      set({ activeExternalFile: action.file });
+      get().navigate({ view: 'external_file' });
+    } else if (action.kind === 'close_app') {
+      if (lifecycleService.isBridgePresent()) {
+        void lifecycleService.confirmAppClose().catch(() => {
+          // Best-effort native close
+        });
+      }
+    }
+  },
+
+  openExternalFile: (file) => {
+    const { unsavedGuard, route, activeExternalFile } = get();
+    if (
+      unsavedGuard &&
+      (route.view !== 'external_file' || activeExternalFile?.path !== file.path)
+    ) {
+      set({ pendingExitAction: { kind: 'open_external', file } });
+      return;
+    }
+    set({ activeExternalFile: file });
+    get().navigate({ view: 'external_file' });
+  },
+
+  updateActiveExternalFile: (patch) =>
+    set((state) =>
+      state.activeExternalFile
+        ? { activeExternalFile: { ...state.activeExternalFile, ...patch } }
+        : state
+    ),
+
+  closeExternalFile: () => {
+    set({ activeExternalFile: null });
+    if (get().route.view === 'external_file') {
+      get().navigate({ view: 'library' });
+    }
+  },
 
   setTheme: (theme, persist = true) => {
     applyThemeToDom(theme);
@@ -596,6 +745,16 @@ export const useUIStore = create<UIState>((set, get) => ({
     set({ visualEffectsEnabled: enabled });
     if (persist && lifecycleService.isBridgePresent()) {
       void lifecycleService.setPreference('visual_effects_enabled', enabled).catch(() => {
+        // Non-blocking preference sync
+      });
+    }
+  },
+
+  setHeraldicThemeEnabled: (enabled, persist = true) => {
+    writeBoolStorage(STORAGE_HERALDIC_THEME_KEY, enabled);
+    set({ heraldicThemeEnabled: enabled });
+    if (persist && lifecycleService.isBridgePresent()) {
+      void lifecycleService.setPreference('heraldic_theme_enabled', enabled).catch(() => {
         // Non-blocking preference sync
       });
     }
@@ -698,6 +857,14 @@ export const useUIStore = create<UIState>((set, get) => ({
       organizeMode: next.organizeMode,
       sessionMode: next.sessionMode,
     };
+    const { unsavedGuard, route: currentRoute } = get();
+    if (
+      unsavedGuard &&
+      (resolved.view !== currentRoute.view || routeToHash(resolved) !== routeToHash(currentRoute))
+    ) {
+      set({ pendingExitAction: { kind: 'navigate', next } });
+      return;
+    }
     syncHashSilently(resolved);
     runViewTransition(() => {
       set({
@@ -774,6 +941,10 @@ export const useUIStore = create<UIState>((set, get) => ({
     if (typeof prefs.visual_effects_enabled === 'boolean') {
       writeBoolStorage(STORAGE_VISUAL_FX_KEY, prefs.visual_effects_enabled);
       set({ visualEffectsEnabled: prefs.visual_effects_enabled });
+    }
+    if (typeof prefs.heraldic_theme_enabled === 'boolean') {
+      writeBoolStorage(STORAGE_HERALDIC_THEME_KEY, prefs.heraldic_theme_enabled);
+      set({ heraldicThemeEnabled: prefs.heraldic_theme_enabled });
     }
   },
 }));

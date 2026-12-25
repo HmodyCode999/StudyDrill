@@ -2,6 +2,7 @@ import type {
   ApiEnvelope,
   ApiErrorPayload,
   BridgeErrorCode,
+  FileAssociationStatus,
   PyWebViewBridgeApi,
   SyncStatus,
 } from '@/types';
@@ -376,6 +377,17 @@ export const bridge = {
   resetProgress: (questionIds: string[]) => bridgeClient.invoke('reset_progress', [questionIds]),
   getMasterySummary: (...args: BridgeMethodArgs<'get_mastery_summary'>) =>
     bridgeClient.invoke('get_mastery_summary', args),
+  getStudyAnalytics: (...args: BridgeMethodArgs<'get_study_analytics'>) =>
+    bridgeClient.invoke('get_study_analytics', args),
+  recordSessionStreak: (endingStreak: number, scopeKey?: string | null) =>
+    bridgeClient.hasMethod('record_session_streak')
+      ? bridgeClient.invoke('record_session_streak', [endingStreak, scopeKey ?? null])
+      : Promise.resolve({
+          last_streak: endingStreak,
+          best_streak: endingStreak,
+          best_tier: 0,
+          tier_counts: { '10': 0, '15': 0, '20': 0 },
+        }),
   getProgressMap: (...args: BridgeMethodArgs<'get_progress_map'>) =>
     bridgeClient.invoke('get_progress_map', args),
   getChapterStats: (chapterId: string) => bridgeClient.invoke('get_chapter_stats', [chapterId]),
@@ -423,6 +435,8 @@ export const bridge = {
     bridgeClient.invoke('merge_chapters', args),
   mergeTopics: (...args: BridgeMethodArgs<'merge_topics'>) =>
     bridgeClient.invoke('merge_topics', args),
+  moveChapter: (...args: BridgeMethodArgs<'move_chapter'>) =>
+    bridgeClient.invoke('move_chapter', args),
   bulkMoveQuestions: (...args: BridgeMethodArgs<'bulk_move_questions'>) =>
     bridgeClient.invoke('bulk_move_questions', args),
   archiveEntity: (...args: BridgeMethodArgs<'archive_entity'>) =>
@@ -460,4 +474,32 @@ export const bridge = {
     bridgeClient.invoke('save_text_dialog', args, { timeoutMs: 120_000 }),
   openTextDialog: (...args: BridgeMethodArgs<'open_text_dialog'>) =>
     bridgeClient.invoke('open_text_dialog', args, { timeoutMs: 120_000 }),
+
+  // External .sdtf Documents & OS File Association
+  consumePendingExternalFile: () =>
+    bridgeClient.hasMethod('consume_pending_external_file')
+      ? bridgeClient.invoke('consume_pending_external_file', [])
+      : Promise.resolve({ file: null }),
+  openExternalSdtf: (...args: BridgeMethodArgs<'open_external_sdtf'>) =>
+    bridgeClient.invoke('open_external_sdtf', args, { timeoutMs: 120_000 }),
+  writeExternalSdtf: (...args: BridgeMethodArgs<'write_external_sdtf'>) =>
+    bridgeClient.invoke('write_external_sdtf', args),
+  saveExternalSdtfAs: (...args: BridgeMethodArgs<'save_external_sdtf_as'>) =>
+    bridgeClient.invoke('save_external_sdtf_as', args, { timeoutMs: 120_000 }),
+  getFileAssociationStatus: (): Promise<FileAssociationStatus> =>
+    bridgeClient.hasMethod('get_file_association_status')
+      ? bridgeClient.invoke('get_file_association_status', [])
+      : Promise.resolve({ supported: false, registered: false }),
+  registerFileAssociation: (): Promise<FileAssociationStatus> =>
+    bridgeClient.hasMethod('register_file_association')
+      ? bridgeClient.invoke('register_file_association', [])
+      : Promise.resolve({ supported: false, registered: false }),
+  setUnsavedChanges: (dirty: boolean): Promise<{ dirty: boolean }> =>
+    bridgeClient.hasMethod('set_unsaved_changes')
+      ? bridgeClient.invoke('set_unsaved_changes', [dirty])
+      : Promise.resolve({ dirty }),
+  confirmAppClose: (): Promise<{ closing: boolean }> =>
+    bridgeClient.hasMethod('confirm_app_close')
+      ? bridgeClient.invoke('confirm_app_close', [])
+      : Promise.resolve({ closing: false }),
 };

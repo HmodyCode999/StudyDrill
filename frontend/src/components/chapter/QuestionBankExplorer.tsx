@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { QuestionEditDialog } from '@/components/drill';
-import { getQuestionMasteryStatus } from '@/engine/drill';
+import { Badge, Button, IconFlag, MasteryBar } from '@/components/primitives';
+import { getQuestionMasteryStatus, QUESTION_TYPE_LABEL_KEYS } from '@/engine/drill';
 import { formatErrorWithI18n, useI18n } from '@/engine/i18n';
 import { useDrillLauncher } from '@/hooks';
 import { catalogService } from '@/services';
@@ -25,7 +26,6 @@ export function QuestionBankExplorer({ chapter, onMutated }: QuestionBankExplore
   const launchDrill = useDrillLauncher();
   const pushToast = useUIStore((s) => s.pushToast);
 
-  const [scope, setScope] = useState<'chapter' | 'all'>('chapter');
   const [questions, setQuestions] = useState<Question[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -52,7 +52,7 @@ export function QuestionBankExplorer({ chapter, onMutated }: QuestionBankExplore
     setLoading(true);
     try {
       const list = await catalogService.listQuestions({
-        chapter_id: scope === 'chapter' ? chapter.id : null,
+        chapter_id: chapter.id,
         status: 'active',
         include_progress: true,
       });
@@ -66,7 +66,7 @@ export function QuestionBankExplorer({ chapter, onMutated }: QuestionBankExplore
     } finally {
       setLoading(false);
     }
-  }, [scope, chapter.id, pushToast, t]);
+  }, [chapter.id, pushToast, t]);
 
   useEffect(() => {
     setSelectedIds(new Set());
@@ -111,11 +111,11 @@ export function QuestionBankExplorer({ chapter, onMutated }: QuestionBankExplore
 
   const filteredQuestions = useMemo(() => {
     const qLower = searchQuery.trim().toLowerCase();
-    return questions.filter((q) => {
+    const list = questions.filter((q) => {
       const status = getQuestionMasteryStatus(q.progress);
       if (statusFilter !== 'all' && status !== statusFilter) return false;
       if (qtypeFilter !== 'all' && q.qtype !== qtypeFilter) return false;
-      if (scope === 'chapter' && topicFilter !== 'all') {
+      if (topicFilter !== 'all') {
         if (topicFilter === '__none' && q.topic_id !== null) return false;
         if (topicFilter !== '__none' && q.topic_id !== topicFilter) return false;
       }
@@ -130,16 +130,30 @@ export function QuestionBankExplorer({ chapter, onMutated }: QuestionBankExplore
       if (q.tags.some((tag) => tag.toLowerCase().includes(qLower))) return true;
       return JSON.stringify(q.payload).toLowerCase().includes(qLower);
     });
+    // Starred questions always float to the top so high-priority items stay immediately visible
+    return list.sort((a, b) => Number(b.is_starred) - Number(a.is_starred));
   }, [
     questions,
     searchQuery,
     statusFilter,
     qtypeFilter,
-    scope,
     topicFilter,
     starredOnly,
     flaggedOnly,
   ]);
+
+  const flaggedCount = useMemo(
+    () => questions.filter((q) => q.is_flagged).length,
+    [questions]
+  );
+
+  const typeCounts = useMemo(() => {
+    const counts = new Map<QuestionType, number>();
+    for (const q of questions) {
+      counts.set(q.qtype, (counts.get(q.qtype) ?? 0) + 1);
+    }
+    return Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
+  }, [questions]);
 
   const totalPages = Math.max(1, Math.ceil(filteredQuestions.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages - 1);
@@ -197,8 +211,8 @@ export function QuestionBankExplorer({ chapter, onMutated }: QuestionBankExplore
     if (ids.length === 0) return;
     await launchDrill({
       title: t('chapter.bank.customDrillTitle', { count: ids.length }),
-      subjectId: scope === 'chapter' ? chapter.subject_id : null,
-      chapterId: scope === 'chapter' ? chapter.id : null,
+      subjectId: chapter.subject_id,
+      chapterId: chapter.id,
       mode: 'custom_selection',
       questionIds: ids,
     });
@@ -313,13 +327,59 @@ export function QuestionBankExplorer({ chapter, onMutated }: QuestionBankExplore
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3.5 pb-16">
+      {/* Compact Mastery & Question Type Distribution Strip (moved from removed Progress tab) */}
+      {questions.length > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-hairline bg-surface-card px-3.5 py-2.5">
+          <div className="min-w-[200px] flex-1 space-y-1.5">
+            <MasteryBar mastery={chapter.mastery} showLegend barClassName="h-1.5" />
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {typeCounts.map(([qt, count]) => (
+              <button
+                key={qt}
+                type="button"
+                onClick={() => setQtypeFilter((prev) => (prev === qt ? 'all' : qt))}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-hairline bg-surface-subtle px-2 py-0.5 text-[11px] font-medium text-ink-secondary transition-colors hover:border-accent hover:text-ink"
+              >
+                <span>{t(QUESTION_TYPE_LABEL_KEYS[qt])}</span>
+                <span className="font-mono font-bold tabular-nums text-ink">{count}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Flagged Review Reminder Banner */}
+      {flaggedCount > 0 ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-danger/35 bg-danger/8 px-3.5 py-2 text-xs"
+        >
+          <div className="flex items-center gap-2 font-semibold text-danger">
+            <IconFlag size={14} filled />
+            <span>{t('chapter.bank.flaggedBanner', { count: flaggedCount })}</span>
+            <Badge tone="danger" className="font-mono text-[11px]">
+              {flaggedCount}
+            </Badge>
+          </div>
+          <Button
+            variant={flaggedOnly ? 'ghost' : 'secondary'}
+            size="sm"
+            className="h-7 px-2.5 text-xs"
+            onClick={() => setFlaggedOnly((prev) => !prev)}
+          >
+            {flaggedOnly
+              ? t('chapter.bank.flaggedBannerClear')
+              : t('chapter.bank.flaggedBannerBtn')}
+          </Button>
+        </div>
+      ) : null}
+
       <QuestionBankToolbar
         chapter={chapter}
         chapters={chapters}
         subjectNameMap={subjectNameMap}
-        scope={scope}
-        onScopeChange={setScope}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         statusFilter={statusFilter}
@@ -358,7 +418,7 @@ export function QuestionBankExplorer({ chapter, onMutated }: QuestionBankExplore
 
       <QuestionBankList
         loading={loading}
-        scope={scope}
+        scope="chapter"
         pageItems={pageItems}
         selectedIds={selectedIds}
         expandedId={expandedId}

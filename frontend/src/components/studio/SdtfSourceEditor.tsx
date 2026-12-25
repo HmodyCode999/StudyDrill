@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AiBridgeBar } from '@/components/studio/AiBridgeBar';
 import { SdtfSplitStudio } from '@/components/studio/SdtfSplitStudio';
 import {
@@ -8,10 +8,8 @@ import {
   DialogRoot,
   IconCheckCircle,
   IconDownload,
-  IconRefresh,
   IconSave,
   IconSliders,
-  IconSparkle,
   IconUndo,
   IconWarning,
   PopoverContent,
@@ -25,6 +23,20 @@ import { cn } from '@/engine/theme';
 import { studioService } from '@/services';
 import { useCatalogStore, useUIStore } from '@/stores';
 import type { ChapterDetail, SdtfDiagnostic, SdtfSyncResult } from '@/types';
+
+const ID_TAG_LINE_RE = /^\s*\[@id\s*:\s*([^\]]+?)\s*\]\s*$/gim;
+
+function extractIdTags(text: string): Set<string> {
+  const ids = new Set<string>();
+  ID_TAG_LINE_RE.lastIndex = 0;
+  let match = ID_TAG_LINE_RE.exec(text);
+  while (match !== null) {
+    const id = (match[1] ?? '').trim();
+    if (id) ids.add(id);
+    match = ID_TAG_LINE_RE.exec(text);
+  }
+  return ids;
+}
 
 export interface SdtfSourceEditorProps {
   chapter: ChapterDetail;
@@ -47,6 +59,7 @@ export function SdtfSourceEditor({
   const { t } = useI18n();
   const refreshCatalog = useCatalogStore((s) => s.refreshCatalog);
   const loadChapterDetail = useCatalogStore((s) => s.loadChapterDetail);
+  const setUnsavedGuard = useUIStore((s) => s.setUnsavedGuard);
   const pushToast = useUIStore((s) => s.pushToast);
 
   const [selectedTopicId, setSelectedTopicId] = useState<string>(initialTopicId ?? '');
@@ -59,10 +72,15 @@ export function SdtfSourceEditor({
   const [sourceText, setSourceText] = useState('');
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [autoSaveState, setAutoSaveState] = useState<'idle' | 'saving' | 'saved' | 'needs_confirm'>(
+    'idle'
+  );
+  const autoSaveTimerRef = useRef<number | null>(null);
+  const latestSourceRef = useRef('');
 
   const [previewResult, setPreviewResult] = useState<SdtfSyncResult | null>(null);
+  const [dialogDeleteMissing, setDialogDeleteMissing] = useState(false);
   const [resetQuestionIds, setResetQuestionIds] = useState<Set<string>>(new Set());
-  const [showAiBar, setShowAiBar] = useState(false);
 
   useEffect(() => {
     setSelectedTopicId(initialTopicId ?? '');
@@ -107,7 +125,194 @@ export function SdtfSourceEditor({
   }, [loadSerializedSource]);
 
   const isDirty = sourceText !== originalText;
+  const originalParsed = useMemo(() => parseImport(originalText), [originalText]);
   const liveParsed = useMemo(() => parseImport(sourceText), [sourceText]);
+  const originalIds = useMemo(() => extractIdTags(originalText), [originalText]);
+  const originalQuestionSignatureById = useMemo(() => {
+    const map = new Map<string, { answerHash: string; normHash: string; sig: string }>();
+    for (const q of originalParsed.questions) {
+      if (q.id) {
+        map.set(q.id, {
+          answerHash: q.answer_hash,
+          normHash: q.norm_hash,
+          sig: `${q.norm_hash}|${q.answer_hash}|${q.explanation}|${q.hint}|${q.ref}|${JSON.stringify(q.payload)}`,
+        });
+      }
+    }
+    return map;
+  }, [originalParsed]);
+
+  const omittedOriginalCount = useMemo(() => {
+    if (originalIds.size === 0) return 0;
+    const currentIds = extractIdTags(sourceText);
+    let missing = 0;
+    for (const id of originalIds) {
+      if (!currentIds.has(id)) missing += 1;
+    }
+    return missing;
+  }, [originalIds, sourceText]);
+
+  const hasSyncManualChanges = useMemo(() => {
+    if (!isDirty) return false;
+    if (omittedOriginalCount > 0 || deleteMissing) return true;
+    if (Math.abs(sourceText.length - originalText.length) > 1200) return true;
+    let modifiedCount = 0;
+    for (const q of liveParsed.questions) {
+      if (!q.id) return true;
+      const orig = originalQuestionSignatureById.get(q.id);
+      if (!orig) return true;
+      if (orig.answerHash !== q.answer_hash) return true;
+      const currentSig = `${q.norm_hash}|${q.answer_hash}|${q.explanation}|${q.hint}|${q.ref}|${JSON.stringify(q.payload)}`;
+      if (orig.sig !== currentSig) {
+        modifiedCount += 1;
+        if (modifiedCount >= 4) return true;
+      }
+    }
+    return false;
+  }, [
+    deleteMissing,
+    isDirty,
+    liveParsed.questions,
+    omittedOriginalCount,
+    originalQuestionSignatureById,
+    originalText.length,
+    sourceText.length,
+  ]);
+
+  const needsManualConfirm =
+    isDirty && (hasSyncManualChanges || autoSaveState === 'needs_confirm');
+
+  useEffect(() => {
+    latestSourceRef.current = sourceText;
+  }, [sourceText]);
+
+  // Safe debounced auto-save for internal database copies ONLY on pure in-place edits
+  // (never silently appends pasted replacements or alters/deletes existing questions)
+  useEffect(() => {
+    if (!isDirty) {
+      setAutoSaveState((prev) => (prev === 'needs_confirm' ? 'idle' : prev));
+      return;
+    }
+    if (loading || syncing || previewResult !== null) {
+      return;
+    }
+    if (liveParsed.errors.length > 0) {
+      setAutoSaveState('idle');
+      return;
+    }
+    if (hasSyncManualChanges) {
+      // User added/removed/replaced questions or changed an answer key — require explicit Review & Save
+      setAutoSaveState('needs_confirm');
+      return;
+    }
+
+    if (autoSaveTimerRef.current !== null) {
+      window.clearTimeout(autoSaveTimerRef.current);
+    }
+
+    const snapshotText = sourceText;
+    autoSaveTimerRef.current = window.setTimeout(() => {
+      autoSaveTimerRef.current = null;
+      void (async () => {
+        try {
+          setAutoSaveState('saving');
+          const preview = await studioService.previewSdtfSync(
+            snapshotText,
+            chapter.id,
+            selectedTopicId || null,
+            deleteMissing
+          );
+          if (latestSourceRef.current !== snapshotText) return;
+          if (!preview.ok) {
+            setAutoSaveState('idle');
+            return;
+          }
+          const isPureInPlaceUpdate =
+            (preview.updated_ids?.length ?? 0) > 0 &&
+            (preview.created_ids?.length ?? 0) === 0 &&
+            (preview.trashed_ids?.length ?? 0) === 0 &&
+            (preview.answer_key_changed_ids?.length ?? 0) === 0;
+          if (!isPureInPlaceUpdate) {
+            // New questions, answer-key changes, or structural changes require explicit confirmation
+            setAutoSaveState('needs_confirm');
+            return;
+          }
+          const applied = await studioService.applySdtfSync(
+            snapshotText,
+            chapter.id,
+            selectedTopicId || null,
+            false,
+            false,
+            []
+          );
+          if (latestSourceRef.current !== snapshotText) return;
+          if (applied.ok) {
+            setOriginalText(snapshotText);
+            setAutoSaveState('saved');
+            void refreshCatalog();
+            void loadChapterDetail(chapter.id);
+          } else {
+            setAutoSaveState('idle');
+          }
+        } catch {
+          if (latestSourceRef.current === snapshotText) {
+            setAutoSaveState('idle');
+          }
+        }
+      })();
+    }, 900);
+
+    return () => {
+      if (autoSaveTimerRef.current !== null) {
+        window.clearTimeout(autoSaveTimerRef.current);
+        autoSaveTimerRef.current = null;
+      }
+    };
+  }, [
+    chapter.id,
+    deleteMissing,
+    hasSyncManualChanges,
+    isDirty,
+    liveParsed.errors.length,
+    loadChapterDetail,
+    loading,
+    previewResult,
+    refreshCatalog,
+    selectedTopicId,
+    sourceText,
+    syncing,
+  ]);
+
+  // Warn before leaving if internal DB edits cannot auto-save yet (syntax errors or confirmation needed)
+  useEffect(() => {
+    if (!isDirty || autoSaveState === 'saving') {
+      setUnsavedGuard(null);
+      return;
+    }
+    if (autoSaveState === 'needs_confirm' || liveParsed.errors.length > 0) {
+      setUnsavedGuard({
+        id: `source:${chapter.id}`,
+        title: t('studio.external.unsavedTitle'),
+        description: t('studio.external.unsavedDescSource'),
+        canSave: false,
+        onSave: async () => false,
+        onDiscard: () => setSourceText(originalText),
+      });
+    } else {
+      setUnsavedGuard(null);
+    }
+    return () => {
+      setUnsavedGuard(null);
+    };
+  }, [
+    autoSaveState,
+    chapter.id,
+    isDirty,
+    liveParsed.errors.length,
+    originalText,
+    setUnsavedGuard,
+    t,
+  ]);
 
   const selectedTopic = useMemo(
     () => chapter.topics.find((topic) => topic.id === selectedTopicId) ?? null,
@@ -139,7 +344,11 @@ export function SdtfSourceEditor({
     }
   };
 
-  const handlePreviewSync = async () => {
+  const handlePreviewSync = async (overrideDeleteMissing?: boolean) => {
+    if (autoSaveTimerRef.current !== null) {
+      window.clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
+    }
     if (liveParsed.errors.length > 0) {
       const firstErr = liveParsed.errors[0];
       pushToast({
@@ -152,13 +361,21 @@ export function SdtfSourceEditor({
       return;
     }
 
+    const isFullReplacement =
+      originalIds.size > 0 && omittedOriginalCount === originalIds.size;
+    const effectiveDeleteMissing =
+      overrideDeleteMissing !== undefined
+        ? overrideDeleteMissing
+        : deleteMissing || isFullReplacement;
+
+    setDialogDeleteMissing(effectiveDeleteMissing);
     setSyncing(true);
     try {
       const preview = await studioService.previewSdtfSync(
         sourceText,
         chapter.id,
         selectedTopicId || null,
-        deleteMissing
+        effectiveDeleteMissing
       );
       if (!preview.ok) {
         const firstErr = preview.errors[0];
@@ -192,7 +409,7 @@ export function SdtfSourceEditor({
         sourceText,
         chapter.id,
         selectedTopicId || null,
-        deleteMissing,
+        dialogDeleteMissing,
         false,
         Array.from(resetQuestionIds)
       );
@@ -208,6 +425,8 @@ export function SdtfSourceEditor({
       }
 
       setPreviewResult(null);
+      setAutoSaveState('idle');
+      setUnsavedGuard(null);
       await refreshCatalog();
       await loadChapterDetail(chapter.id);
       await loadSerializedSource();
@@ -238,270 +457,137 @@ export function SdtfSourceEditor({
         fillHeight ? 'flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden' : 'space-y-4'
       )}
     >
-      {/* Scope & Serialization Controls */}
-      {fillHeight ? (
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-[12px] border border-hairline bg-surface-card px-3 py-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <Select
-              id="sdtf-source-scope"
-              size="sm"
-              value={selectedTopicId}
-              onChange={setSelectedTopicId}
-              className="h-8 min-w-[210px] bg-surface-subtle"
-              options={[
-                {
-                  value: '',
-                  label: t('studio.sourceEditor.entireChapter', { count: chapter.mastery.total }),
-                },
-                ...chapter.topics.map((topic) => ({
-                  value: topic.id,
-                  label: t('studio.sourceEditor.topicScope', {
-                    title: topic.title,
-                    count: topic.mastery.total,
-                  }),
-                })),
-              ]}
-            />
+      {/* Unified Single-Row Scope, AI Audit Dropdown & Export Controls */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-[12px] border border-hairline bg-surface-card px-3 py-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Select
+            id="sdtf-source-scope"
+            size="sm"
+            value={selectedTopicId}
+            onChange={setSelectedTopicId}
+            className="h-8 min-w-[200px] bg-surface-subtle"
+            options={[
+              {
+                value: '',
+                label: t('studio.sourceEditor.entireChapter', { count: chapter.mastery.total }),
+              },
+              ...chapter.topics.map((topic) => ({
+                value: topic.id,
+                label: t('studio.sourceEditor.topicScope', {
+                  title: topic.title,
+                  count: topic.mastery.total,
+                }),
+              })),
+            ]}
+          />
 
-            <PopoverRoot>
-              <PopoverTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  leadingIcon={<IconSliders size={14} />}
-                  className="h-8"
+          <PopoverRoot>
+            <PopoverTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                leadingIcon={<IconSliders size={14} />}
+                className="h-8"
+              >
+                {t('studio.sourceEditor.optionsBtn')}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="start" className="w-64 space-y-2.5 p-3.5 text-start">
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-ink-secondary">
+                <input
+                  type="checkbox"
+                  checked={includeIds}
+                  onChange={(e) => setIncludeIds(e.target.checked)}
+                  className="accent-accent"
+                />
+                <span className="font-mono">[@id]</span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-ink-secondary">
+                <input
+                  type="checkbox"
+                  checked={includePrimers}
+                  onChange={(e) => setIncludePrimers(e.target.checked)}
+                  className="accent-accent"
+                />
+                <span>{t('studio.sourceEditor.primersCheck')}</span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-ink-secondary">
+                <input
+                  type="checkbox"
+                  checked={includeGlossary}
+                  onChange={(e) => setIncludeGlossary(e.target.checked)}
+                  className="accent-accent"
+                />
+                <span>{t('studio.sourceEditor.glossaryCheck')}</span>
+              </label>
+              <div className="border-t border-hairline pt-2">
+                <label
+                  className="flex cursor-pointer items-center gap-2 text-xs text-warning"
+                  title={t('studio.sourceEditor.deleteMissingTitle')}
                 >
-                  {t('studio.sourceEditor.optionsBtn')}
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent align="start" className="w-64 space-y-2.5 p-3.5 text-start">
-                <label className="flex cursor-pointer items-center gap-2 text-xs text-ink-secondary">
                   <input
                     type="checkbox"
-                    checked={includeIds}
-                    onChange={(e) => setIncludeIds(e.target.checked)}
-                    className="accent-accent"
+                    checked={deleteMissing}
+                    onChange={(e) => setDeleteMissing(e.target.checked)}
+                    className="accent-warning"
                   />
-                  <span className="font-mono">[@id]</span>
+                  <span>{t('studio.sourceEditor.deleteMissingLabel')}</span>
                 </label>
-                <label className="flex cursor-pointer items-center gap-2 text-xs text-ink-secondary">
-                  <input
-                    type="checkbox"
-                    checked={includePrimers}
-                    onChange={(e) => setIncludePrimers(e.target.checked)}
-                    className="accent-accent"
-                  />
-                  <span>{t('studio.sourceEditor.primersCheck')}</span>
-                </label>
-                <label className="flex cursor-pointer items-center gap-2 text-xs text-ink-secondary">
-                  <input
-                    type="checkbox"
-                    checked={includeGlossary}
-                    onChange={(e) => setIncludeGlossary(e.target.checked)}
-                    className="accent-accent"
-                  />
-                  <span>{t('studio.sourceEditor.glossaryCheck')}</span>
-                </label>
-                <div className="border-t border-hairline pt-2">
-                  <label
-                    className="flex cursor-pointer items-center gap-2 text-xs text-warning"
-                    title={t('studio.sourceEditor.deleteMissingTitle')}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={deleteMissing}
-                      onChange={(e) => setDeleteMissing(e.target.checked)}
-                      className="accent-warning"
-                    />
-                    <span>{t('studio.sourceEditor.deleteMissingLabel')}</span>
-                  </label>
-                </div>
-              </PopoverContent>
-            </PopoverRoot>
+              </div>
+            </PopoverContent>
+          </PopoverRoot>
 
-            <Button
-              variant={showAiBar ? 'secondary' : 'ghost'}
-              size="sm"
-              leadingIcon={<IconSparkle size={14} className="text-accent" />}
-              onClick={() => setShowAiBar((prev) => !prev)}
-              className="h-8"
-            >
-              {t('studio.sourceEditor.aiAuditBtn')}
-            </Button>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            {isDirty ? (
-              <Badge tone="warning" className="font-mono text-xs">
-                {t('studio.sourceEditor.dirtyBadge')}
-              </Badge>
-            ) : (
-              <Badge tone="success" className="font-mono text-xs">
-                {t('studio.sourceEditor.syncedBadge')}
-              </Badge>
-            )}
-            <Button
-              variant="ghost"
-              size="sm"
-              leadingIcon={<IconUndo size={14} />}
-              disabled={!isDirty || loading}
-              onClick={() => setSourceText(originalText)}
-              className="h-8"
-            >
-              {t('common.undo')}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              leadingIcon={<IconRefresh size={14} />}
-              disabled={loading}
-              onClick={() => void loadSerializedSource()}
-              className="h-8"
-            >
-              {t('common.reload')}
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              leadingIcon={<IconDownload size={14} />}
-              disabled={!sourceText.trim()}
-              onClick={() => void handleExportToFile()}
-              className="h-8"
-            >
-              {t('studio.sourceEditor.saveAsFile')}
-            </Button>
-          </div>
+          <AiBridgeBar
+            compact
+            dropdownLabel={t('studio.sourceEditor.aiAuditBtn')}
+            mode="audit_upgrade"
+            subjectId={chapter.subject_id}
+            chapterId={chapter.id}
+            topicId={selectedTopicId || null}
+            contextLabel={
+              selectedTopic
+                ? t('studio.sourceEditor.auditTopicContext', { title: selectedTopic.title })
+                : t('studio.sourceEditor.auditChapterContext', { name: chapter.name })
+            }
+          />
         </div>
-      ) : (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-hairline bg-surface-card p-3.5">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <label htmlFor="sdtf-source-scope" className="text-xs font-semibold text-ink">
-              {t('studio.sourceEditor.scopeLabel')}
-            </label>
-            <Select
-              id="sdtf-source-scope"
-              size="sm"
-              value={selectedTopicId}
-              onChange={setSelectedTopicId}
-              className="h-9 min-w-[200px] bg-surface-subtle"
-              options={[
-                {
-                  value: '',
-                  label: t('studio.sourceEditor.entireChapter', { count: chapter.mastery.total }),
-                },
-                ...chapter.topics.map((topic) => ({
-                  value: topic.id,
-                  label: t('studio.sourceEditor.topicScope', {
-                    title: topic.title,
-                    count: topic.mastery.total,
-                  }),
-                })),
-              ]}
-            />
 
-            <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-ink-secondary">
-              <input
-                type="checkbox"
-                checked={includeIds}
-                onChange={(e) => setIncludeIds(e.target.checked)}
-                className="accent-accent"
-              />
-              <span className="font-mono">[@id]</span>
-            </label>
-
-            <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-ink-secondary">
-              <input
-                type="checkbox"
-                checked={includePrimers}
-                onChange={(e) => setIncludePrimers(e.target.checked)}
-                className="accent-accent"
-              />
-              <span>{t('studio.sourceEditor.primersCheck')}</span>
-            </label>
-
-            <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-ink-secondary">
-              <input
-                type="checkbox"
-                checked={includeGlossary}
-                onChange={(e) => setIncludeGlossary(e.target.checked)}
-                className="accent-accent"
-              />
-              <span>{t('studio.sourceEditor.glossaryCheck')}</span>
-            </label>
-
-            <label
-              className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-warning"
-              title={t('studio.sourceEditor.deleteMissingTitle')}
-            >
-              <input
-                type="checkbox"
-                checked={deleteMissing}
-                onChange={(e) => setDeleteMissing(e.target.checked)}
-                className="accent-warning"
-              />
-              <span>{t('studio.sourceEditor.deleteMissingLabel')}</span>
-            </label>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {isDirty ? (
-              <Badge tone="warning" className="font-mono text-xs">
-                {t('studio.sourceEditor.dirtyBadge')}
-              </Badge>
-            ) : (
-              <Badge tone="success" className="font-mono text-xs">
-                {t('studio.sourceEditor.syncedBadge')}
-              </Badge>
-            )}
-
-            <Button
-              variant="ghost"
-              size="sm"
-              leadingIcon={<IconUndo size={14} />}
-              disabled={!isDirty || loading}
-              onClick={() => setSourceText(originalText)}
-            >
-              {t('common.undo')}
-            </Button>
-
-            <Button
-              variant="ghost"
-              size="sm"
-              leadingIcon={<IconRefresh size={14} />}
-              disabled={loading}
-              onClick={() => void loadSerializedSource()}
-            >
-              {t('common.reload')}
-            </Button>
-
-            <Button
-              variant="secondary"
-              size="sm"
-              leadingIcon={<IconDownload size={14} />}
-              disabled={!sourceText.trim()}
-              onClick={() => void handleExportToFile()}
-            >
-              {t('studio.sourceEditor.saveAsFile')}
-            </Button>
-          </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {autoSaveState === 'saving' ? (
+            <Badge tone="neutral" className="font-mono text-xs">
+              {t('studio.sourceEditor.autoSavingBadge')}
+            </Badge>
+          ) : isDirty ? (
+            <Badge tone="warning" className="font-mono text-xs">
+              {t('studio.sourceEditor.dirtyBadge')}
+            </Badge>
+          ) : autoSaveState === 'saved' ? (
+            <Badge tone="success" className="font-mono text-xs">
+              {t('studio.sourceEditor.autoSavedBadge')}
+            </Badge>
+          ) : null}
+          <Button
+            variant="ghost"
+            size="sm"
+            leadingIcon={<IconUndo size={14} />}
+            disabled={!isDirty || loading}
+            onClick={() => setSourceText(originalText)}
+            className="h-8"
+          >
+            {t('common.undo')}
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            leadingIcon={<IconDownload size={14} />}
+            disabled={!sourceText.trim()}
+            onClick={() => void handleExportToFile()}
+            className="h-8"
+          >
+            {t('studio.sourceEditor.saveAsFile')}
+          </Button>
         </div>
-      )}
-
-      {/* Audit & Upgrade AI Helper (on-demand in IDE fillHeight mode, inline otherwise) */}
-      {!fillHeight || showAiBar ? (
-        <AiBridgeBar
-          compact
-          mode="audit_upgrade"
-          subjectId={chapter.subject_id}
-          chapterId={chapter.id}
-          topicId={selectedTopicId || null}
-          contextLabel={
-            selectedTopic
-              ? t('studio.sourceEditor.auditTopicContext', { title: selectedTopic.title })
-              : t('studio.sourceEditor.auditChapterContext', { name: chapter.name })
-          }
-        />
-      ) : null}
+      </div>
 
       {/* Bidirectional Split-Pane Editor & Live Preview */}
       {loading ? (
@@ -511,6 +597,8 @@ export function SdtfSourceEditor({
       ) : (
         <SdtfSplitStudio
           fillHeight={fillHeight}
+          defaultViewMode="visual"
+          autoSwitchToVisualOnPaste
           externalErrorsSlot={externalErrorsSlot}
           onSyntaxErrorsChange={onSyntaxErrorsChange}
           value={sourceText}
@@ -519,26 +607,28 @@ export function SdtfSourceEditor({
             title: selectedTopic ? selectedTopic.title : chapter.name,
           })}
           footerActions={
-            <>
-              <span className="text-xs text-ink-secondary">
-                {t('studio.sourceEditor.footerHintBefore')}{' '}
-                <code className="font-mono text-accent">a:/b:/c:/d:</code>{' '}
-                {t('studio.sourceEditor.footerHintMiddle')}{' '}
-                <code className="font-mono">[@id]</code>.
-              </span>
+            needsManualConfirm ? (
+              <>
+                <span className="text-xs text-ink-secondary">
+                  {t('studio.sourceEditor.footerHintBefore')}{' '}
+                  <code className="font-mono text-accent">a:/b:/c:/d:</code>{' '}
+                  {t('studio.sourceEditor.footerHintMiddle')}{' '}
+                  <code className="font-mono">[@id]</code>.
+                </span>
 
-              <Button
-                variant="primary"
-                size="sm"
-                leadingIcon={<IconSave size={15} />}
-                disabled={syncing || !isDirty || liveParsed.errors.length > 0}
-                onClick={() => void handlePreviewSync()}
-              >
-                {syncing
-                  ? t('studio.sourceEditor.checking')
-                  : t('studio.sourceEditor.previewAndSave')}
-              </Button>
-            </>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  leadingIcon={<IconSave size={15} />}
+                  disabled={syncing || !isDirty || liveParsed.errors.length > 0}
+                  onClick={() => void handlePreviewSync()}
+                >
+                  {syncing
+                    ? t('studio.sourceEditor.checking')
+                    : t('studio.sourceEditor.previewAndSave')}
+                </Button>
+              </>
+            ) : undefined
           }
         />
       )}
@@ -597,6 +687,29 @@ export function SdtfSourceEditor({
                   })}
                 </Badge>
               </div>
+
+              {omittedOriginalCount > 0 ? (
+                <div className="space-y-2 rounded-[12px] border border-warning/35 bg-warning/8 p-3 text-start">
+                  <p className="text-xs font-semibold text-warning">
+                    {t('studio.sourceEditor.replaceOmittedTitle', {
+                      count: omittedOriginalCount,
+                    })}
+                  </p>
+                  <label className="flex cursor-pointer items-start gap-2 text-xs text-ink">
+                    <input
+                      type="checkbox"
+                      checked={dialogDeleteMissing}
+                      disabled={syncing}
+                      onChange={(e) => void handlePreviewSync(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 accent-warning"
+                    />
+                    <span>{t('studio.sourceEditor.replaceOmittedToggle')}</span>
+                  </label>
+                  <p className="text-[11px] text-ink-muted">
+                    {t('studio.sourceEditor.appendOmittedHint')}
+                  </p>
+                </div>
+              ) : null}
 
               {previewResult.answer_key_changed_details.length > 0 ? (
                 <div className="space-y-2.5 rounded-[14px] border border-warning/40 bg-warning/10 p-3.5">

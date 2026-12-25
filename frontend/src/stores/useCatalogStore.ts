@@ -45,6 +45,7 @@ export interface CatalogState {
   reorderSubjects: (orderedIds: string[]) => Promise<boolean>;
   reorderChapters: (subjectId: string, orderedIds: string[]) => Promise<boolean>;
   reorderTopics: (chapterId: string, orderedIds: string[]) => Promise<boolean>;
+  setPreferenceLocal: (key: string, value: unknown) => void;
   clearError: () => void;
 }
 
@@ -373,6 +374,11 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
       return false;
     }
   },
+
+  setPreferenceLocal: (key, value) =>
+    set((state) => ({
+      preferences: { ...state.preferences, [key]: value },
+    })),
 
   clearError: () => set({ error: null }),
 }));

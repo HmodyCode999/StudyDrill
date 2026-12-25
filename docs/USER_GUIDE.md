@@ -1,4 +1,4 @@
-# StudyDrill v3.0 — Complete User Guide
+# StudyDrill v3.1: Complete User Guide
 
 > **Navigation:** [Back to README](../README.md) · [Architecture](./ARCHITECTURE.md) · [SDTF v1 Specification](./SDTF_SPECIFICATION.md) · **User Guide** · [Build & Release](./BUILD_AND_RELEASE.md)
 
@@ -6,17 +6,17 @@
 
 ## 1. Welcome & Core Study Workflow
 
-**StudyDrill** is a 100% offline, local desktop study workstation. Everything—subjects, chapters, lecture study guides, question banks, mastery history, mock exam results, and safety snapshots—stays on your computer in a fast SQLite WAL database with zero accounts, subscriptions, or cloud lock-in.
+**StudyDrill** is a 100% offline, local desktop study workstation. Subjects, chapters, lecture study guides, question banks, mastery history, daily activity logs, mock exam results, and safety snapshots stay on your computer in a fast SQLite WAL database with zero accounts, subscriptions, or cloud lock-in.
 
 ### The Fastest 3-Step Workflow (From Lecture PDF to Mastery)
 
 1. **Create a Subject:** In **Main Library**, click **`+ New Subject`** and fill in the subject name (Arabic and/or English), course code (e.g., `IT304`), accent color, and optional exam date.
 2. **Add a Chapter (Notes and/or Questions):**
-   - **Learn First (Optional):** Open the chapter's **Study Guide** tab and paste Markdown lecture explanations from ChatGPT, Claude, or Gemini split into readable parts (`Part 1`, `Part 2`, ...).
-   - **Generate Practice Questions:** Open **Content Studio** -> select your subject -> **`New Chapter`** -> pick your **Question Language (`Q:`)** and **Explanation Language (`Exp:`)** -> click **`Copy AI Prompt`** -> paste it into your preferred AI **with your lecture PDF or slides attached** -> copy the returned `SDTF v1` block back into StudyDrill and click **`Save Content`**.
+   - **Learn First (Optional):** Open the chapter's **Study Guide & Terms** tab and paste Markdown lecture explanations from ChatGPT, Claude, or Gemini split into readable parts (`Part 1`, `Part 2`, ...).
+   - **Generate Practice Questions:** Open the subject and click **`Add Chapter`** (or click **`Add Content`** in Main Library to open the **Quick Editor**) -> click **`Copy AI Prompt`** (or click the Sliders icon to customize question types, counts, or percentages) -> paste it into your preferred AI **with your lecture PDF or slides attached** -> copy the returned `SDTF v1` block back into StudyDrill and click **`Save Content`**.
 3. **Drill & Simulate Exams:** Practice inside the chapter's **Drill** tab (weak questions return automatically until mastered), then test yourself across multiple chapters in **Mock Exam**.
 
-> **Feeling lost at any time?** Open **Help & Guide** in the bottom of the sidebar and click the **Copy AI Guide** button. Paste it into ChatGPT, Claude, or Gemini and ask anything in Arabic or English—the AI receives the complete map of StudyDrill's screens and buttons to guide you step by step.
+> **Feeling lost at any time?** Open **Help & Guide** in the bottom of the sidebar and click the **Copy Guide for your AI** button. Paste it into ChatGPT, Claude, or Gemini and ask anything in Arabic or English: the AI receives the complete map of StudyDrill's screens, buttons, and `SDTF v1` troubleshooting rules to guide you step by step.
 
 ---
 
@@ -28,23 +28,22 @@
 |---|---|
 | **Breadcrumb Trail** | Displays your exact location (`Library > Subject > Chapter > ...`) with clickable parent links. |
 | **Quick Search & Command Palette (`Ctrl + K`)** | Instantly search across all subjects, chapters, topics, glossary terms, and global actions from anywhere in the app. |
-| **Language Toggle (`AR / EN`)** | Switches the entire interface between **Arabic (RTL)** and **English (LTR)** instantaneously without reloading or losing your place. |
-| **Theme Switcher** | Cycles between **Light**, **Dark**, and **Paper** (warm low-glare reading theme). |
+
+*(UI Language (`AR / EN`) and Theme (`Light / Dark / Paper`) live in **Settings -> General** to keep the top bar focused.)*
 
 ### Collapsible Sidebar Rail
 
-- **Content Studio** *(Primary Top Action)*: Import/paste `SDTF v1`, generate context-aware AI prompts, or create empty subjects/chapters manually.
-- **Main Library**: Course dashboard with mastery rings/bars, exam countdowns, and drag-to-reorder subject cards.
+- **Main Library**: Compact course dashboard with persistent **Daily Streak & Long-Term Retention** details modal, exam countdowns, **`Add Content`** (Quick Editor), **`+ New Subject`**, and drag-to-reorder subject cards.
 - **Mock Exam**: Timed multi-chapter exam builder, active exam runner, and historical exam analytics.
-- **Organize Content**: File-tree quick editor plus safe Split Chapter, Merge Chapters, and Merge Topics wizards.
+- **Organize Content (Main Studio)**: Full file-tree studio to browse and edit subjects, chapters, topics, SDTF source, Study Guides, Question Bank, and Glossary, drag-and-drop chapters across subjects with 100% progress preserved, and inspect global **Flagged Review Alerts**.
 - **Subjects & Pinned Chapters**:
   - Subjects stay cleanly collapsed by default and remember their expanded/collapsed state across restarts.
   - Only **pinned chapters** appear beneath a subject in the sidebar to keep navigation uncluttered. Click the **Pin** icon on any chapter card or in the chapter header to pin/unpin it.
   - Clicking the StudyDrill emblem when the sidebar is collapsed expands the sidebar without navigating away from your current view.
 - **Bottom Utility Bar**:
   - **Archive & Trash**: Restore or permanently purge archived and deleted items.
-  - **Settings**: Audio/volume, visual effects, language/theme, and **Backups & Snapshots**.
   - **Help & Guide**: Visual quick-start guide, keyboard shortcut badges toggle, Copy AI Guide button, and app release links.
+  - **Settings (pinned to footer)**: Audio/volume, visual effects, language/theme, **AI Prompt Defaults**, and **Backups & Snapshots**.
 
 ---
 
@@ -70,42 +69,35 @@ $$\text{Mastery \%} = \text{round}\!\left(\frac{\text{Mastered Questions}}{\text
 
 ---
 
-## 4. Chapter View — The 5 Specialized Tabs
+## 4. Subject View & Chapter View (3 Focused Tabs)
 
-Opening any chapter from **Main Library** or **Subject View** presents 5 focused tabs:
+### 4.0 Subject View (`SubjectView`)
 
-### 4.1 Drill Tab (`ChapterDrillTab`)
+- **Subject Header:** Shows overall mastery %, exam countdown, **Comprehensive Review** (full-subject smart drill), **Mock Exam** (timed multi-chapter exam), **Edit Subject**, and **`Add Chapter`** (opens Quick Editor pre-targeted to add a new chapter in this subject).
+- **Chapter Cards:** Show topic & question counts, mastery progress, a direct **Pin** button on the header, and a 3-dots menu (**Edit in Studio**, **Edit Chapter Details**, **Export Chapter (.sdtf)**, Archive, Trash).
 
-- **Session Configuration:** Choose session size (`10`, `15`, `20`, `30`, or `All`) and filter (`All`, `Objective`, or `Flashcards`).
+### 4.1 Chapter View: Drill Tab (`ChapterDrillTab`)
+
+- **Session Configuration:** Choose session size (`10`, `20`, `30`, or `All`) and filter (`All`, `Objective`, or `Flashcards`).
 - **3 Launch Modes:**
-  1. **Smart Drill:** Orders questions automatically by learning priority: **Weak -> Learning -> New -> Mastered**.
-  2. **Weak Only:** Focuses exclusively on red (missed) questions until cleared.
-  3. **Pre-Exam Cram:** High-density rapid review across the chapter.
-- **Topic Cards & Primers:** Every topic inside the chapter displays its own mastery bar, a **Primer** button (opens a focused modal with the topic's `Summary`, `Points`, and `Comparisons`, plus a one-click **Drill This Topic** button), and quick topic launch.
+  1. **Smart Drill:** Orders questions with adaptive spaced priority: **Weak > Learning > New > streak-decayed Mastered**. Questions aced 3+ times in a row without guessing drop sharply in subset sampling so fresh and weak items surface first, while Starred questions get a priority boost.
+  2. **Pre-Exam Cram:** Shuffled chapter-wide rapid drill with instant correction.
+  3. **Weak Only:** Focuses exclusively on red (missed) questions until cleared.
+- **Topic Cards & Primers:** Every topic displays its mastery bar, a **Primer** button (opens a focused modal with `Summary`, `Points`, and `Comparisons`, plus a one-click **Drill This Topic** button), and a 3-dots menu (**Edit source** jumps straight into Organize Studio at that topic).
+- **Header `Edit in Studio` Button:** Opens the chapter directly inside **Organize Content (Main Studio)** to edit raw SDTF, run Smart Sync, or export `.sdtf`.
 
-### 4.2 Study Guide Tab (`ChapterStudyGuideTab`)
+### 4.2 Study Guide & Terms Tab (`ChapterStudyGuideTab` + `ChapterGlossaryTab`)
 
-- Designed for **understanding a lecture before drilling**.
-- Paste formatted Markdown notes or AI-generated explanations split into organized parts (`Part 1`, `Part 2`, ...).
-- StudyDrill automatically cleans up pasted AI artifacts (such as external image carousel URLs), renders structured headings, callouts, tables, copyable code/JSON blocks, and inline self-check questions in the active theme.
-- Saved directly inside the chapter's SQLite metadata—automatically included in `.sdbackup` exports and safety snapshots.
+- Designed for **understanding a lecture before drilling**, with a top segmented switcher between **Study Guide** and **Glossary & Terms**.
+- Paste formatted Markdown notes or AI-generated explanations split into organized parts (`Part 1`, `Part 2`, ...). StudyDrill strips pasted AI artifacts (such as external image carousel URLs), renders headings, callouts, tables, copyable code/JSON blocks, and inline self-check questions in the active theme, and stores them inside SQLite.
+- Switch to **Glossary & Terms** in the same tab to browse searchable chapter vocabulary definitions and examples.
 
-### 4.3 Question Bank Tab (`QuestionBankList`)
+### 4.3 Question Bank Tab (`QuestionBankExplorer`)
 
-- Browse, search, and filter every question in the chapter (or across the entire subject) by mastery state (`Weak`, `Learning`, `Mastered`, `New`), question type (`MCQ`, `Multi-Select`, `True/False`, `Short`, `Ordering`, `Flashcard`), **Starred**, or **Flagged**.
-- Expand any card to inspect all options, per-option feedback (`a:/b:/c:/d:`), hint, reference, and tags.
-- Edit any question inline or reset progress selectively.
-
-### 4.4 Glossary & Stats Tabs (`ChapterGlossaryTab` & `ChapterStatsTab`)
-
-- **Glossary:** Searchable chapter vocabulary cards showing each term, localized meaning, precise definition, and concrete example.
-- **Confused Terms Radar:** Automatically correlates `Tags:` on questions you missed, surfacing look-alike concept pairs (e.g., `RPO` vs `RTO`, `NameNode` vs `ResourceManager`) so you know exactly which distinctions cost you exam points.
-
-### 4.5 SDTF Source Tab (`SdtfSourceEditor`)
-
-- View or copy the entire chapter serialized in `SDTF v1` with persistent `[@id: ...]` fingerprints.
-- Use **Audit & Upgrade** to copy an AI audit prompt + source block, send it to ChatGPT/Claude/Gemini to enrich per-option feedback or fix distractor bias, paste the result back, and run **Smart Sync**.
-- **Smart Sync** always previews a dry-run diff (`Updated`, `Created`, `Reset`, `Moved to Trash`) and creates an automatic safety snapshot before applying changes—preserving 100% of mastery history for untouched answer keys.
+- Shows a **red alert badge** on the tab whenever any question in the chapter is Flagged for review, plus a top **Flagged Review** reminder banner.
+- Displays a compact **Mastery & Question Type distribution** summary strip at the top.
+- Filter the chapter's questions by mastery state (`Weak`, `Learning`, `Mastered`, `New`), question type, **Starred**, or **Flagged**.
+- **Starred** questions always float to the top with a subtle gold border; bulk actions appear in a non-jumping floating bottom pill.
 
 ---
 
@@ -113,17 +105,17 @@ Opening any chapter from **Main Library** or **Subject View** presents 5 focused
 
 ### Zen Study Stage
 
-- **Top Progress Bar:** Shows live completion (`done / total`), live score pill, animated streak counter (click the streak pill to inspect upcoming flame tiers at `5`, `10`, and `15+` consecutive correct answers), quick sound mute toggle, and a **Topic Primer** shortcut.
-- **Interactive 6 Question Types:**
-  - `MCQ` / `True/False`: Click an option or press `1–4` (`T`/`F` for True/False).
-  - `Multi-Select`: Toggle all matching options, then submit.
+- **Top Progress Bar:** Shows live completion (`done / total`), live score pill, animated 5-stage streak flame starting at **3 consecutive correct answers** (`streak >= 3`; click the streak pill to inspect upcoming flame tiers at `5`, `10`, `15`, and `20+`), quick sound mute toggle, and a **Topic Primer** shortcut.
+- **Interactive 6 Question Types & Stable Per-Session Shuffling:**
+  - `MCQ` & `Multi-Select`: Options shuffle freshly per session and stay locked in place while evaluating answers (never jumping after you pick an answer).
+  - `True/False`: Fixed `True` / `False` order (`1` / `2` numeric shortcuts).
   - `Short Answer`: Type your answer (case-insensitive matching against all `|`-separated synonyms).
-  - `Ordering`: Drag or use arrow controls to arrange shuffled steps into canonical order.
-  - `Flashcard`: Reveal structured takeaway bullets and self-grade (`Knew It` / `Need Review`).
-- **BiDi / RTL Clarity:** Mixed Arabic/English questions automatically lock option letter badges (`A`, `B`, `C`, `D`) to the question's base direction while rendering Arabic per-option explanations naturally underneath with animated highlight cues.
-- **Inline Reference & Verdict Banner:** After answering, the verdict banner displays result status, `+1` point badge, and `Ref:` inline (when no separate general explanation block is needed) for minimal eye movement.
-- **Auto-Save & Resume:** Every answered question is persisted immediately to SQLite. Exiting mid-session lets you click **Resume Session** later from the exact question.
-- **Session Summary:** Displays accuracy %, elapsed time, first-attempt correct count, a full review list of every missed question with its correct answer and explanation, and a one-click **Retry Session Mistakes** button.
+  - `Ordering`: Steps shuffle freshly every session; click chips or press `1`–`N` to place steps and `Backspace` to undo.
+  - `Flashcard`: Press `Space` or `Enter` to reveal takeaway bullets, then press `1` (`Knew It`) or `2` (`Need Review`).
+- **Flag & Keyboard Corner:** The **Flag for review (`G`)** button sits cleanly next to the bottom-corner keyboard shortcuts button; inline editing is intentionally disabled during active solving so you flag items and edit them later in Question Bank or Organize Studio.
+- **BiDi / RTL Clarity:** Mixed Arabic/English questions lock option letter badges (`A`, `B`, `C`, `D`) to the question's base direction while rendering Arabic per-option explanations underneath with animated highlight cues.
+- **Auto-Save & Resume:** Every answered question is persisted immediately to SQLite (and appended to the persistent `study_activity_log` so daily streaks survive deletions). Exiting mid-session shows a dedicated **Resume Session** banner above the chapter launch buttons without displacing your primary Start button.
+- **Session Summary & Banked Finishing Streaks:** Displays a circular accuracy gauge, elapsed time, average pace, earned finishing flame streak (only streaks held upon finishing a drill or mock exam are banked in Library & Study Progress analytics), a full review list of every missed question with its correct answer and explanation, and a one-click **Retry Session Mistakes** button.
 
 ---
 
@@ -148,32 +140,43 @@ $$\text{Chapter Questions}_i \approx \text{round}\!\left(\text{Total Questions} 
 
 ---
 
-## 7. Content Studio (`ContentStudioView`)
+## 7. Quick Editor (`ContentStudioView`)
 
-Content Studio is the fastest way to author or import `SDTF v1` content:
+Quick Editor is the fastest way to add new `SDTF v1` content from **Main Library** (**`Add Content`**) or add a new chapter inside a subject (**`Add Chapter`**):
 
-1. **Top Scope Bar:** Choose `New Subject`, `New Chapter (inside existing subject)`, or `Add to Existing Chapter / Topic`.
-2. **AI Bridge Bar:**
-   - Select **Question Language (`Q:`)** and **Explanation Language (`Exp:`)** independently (saved automatically).
-   - Click **`Copy AI Prompt`** and paste it into ChatGPT, Claude, or Gemini **with your lecture PDF or slides attached**.
-   - Click the **Sliders** button to inspect the full generated prompt, optionally cap the question count (leave blank for automatic comprehensive coverage), toggle specific question types, or add custom instructions.
-3. **Split-Screen Editor & Interactive Preview:**
-   - **Editor Pane:** Monospace `SDTF v1` editor supporting drag-and-drop `.sdtf`/`.txt` files, line counter, and instant linter diagnostics (errors block save; warnings allow save).
-   - **Live Preview Pane:** Renders every parsed question, topic primer, and glossary term in real time. **Answers are hidden by default** so you can self-test right inside the preview, with a toolbar toggle to **Show/Hide Answers & Feedback** and a **Sync Scroll** toggle to lock editor and preview scrolling together.
+1. **Streamlined Header Bar & Destination Scope Picker:**
+   - Click the **Destination Pill** in the header to target **Home (General)** (auto-places standalone chapters under a default **General** category), a specific **Subject**, a **Chapter**, or a **Topic**.
+   - Click the **Library Tree** icon to open a collapsible Subjects & Chapters tree where you can **drag and drop any chapter onto another subject** to move it cleanly with 100% progress preserved (also available in **Organize Content**).
+   - Click the **`+` Quick Single Question** icon right in the header bar to open the single-question modal without switching tabs.
+2. **Compact AI Bridge Controls & Streamlined Customization Dialog:**
+   - Default **Question Language** and **Explanation Language** are configured explicitly in **Settings -> General -> AI Prompt Defaults** (persisted locally with no guessing from UI language).
+   - Click **`Copy AI Prompt`** directly in the header, or click the **Sliders** button to open the focused customization dialog (languages, question types with **Auto Full / Total / Per-Type Counts / Percentages `%`** distribution, and additional notes).
+3. **Visual Direct Editor, Slim Terminal Problems Drawer & Bottom Status Bar:**
+   - **Ghost Example (Empty Editor):** When empty, the editor displays a subtle full-format ghost example covering all 6 question types (`MCQ`, `Multi-Select`, `True/False`, `Short Answer`, `Ordering`, `Flashcard`) that disappears the instant you type or paste.
+   - **Visual-First Direct Editing:** Pasting valid `SDTF` content or opening/dropping a `.sdtf` file automatically switches to **Visual Direct Editing** mode. Correct answers and explanations stay **hidden by default** until you toggle **Show Answers & Feedback** in the editor bottom bar; double-clicking any card in Test Preview unlocks inline editing for that card alone, and any question/cell you edit glows in **warm yellow (`Edited`)**.
+   - **Bottom Editor Status Bar & Slim Terminal Drawer:** Consolidates `Ln, Col`, line count, clickable Problems Terminal indicator (opens a compact terminal-style error list on syntax errors with exact line-anchored jumping), **Show Answers & Feedback**, **Sync Scroll** (line-anchored in Split mode with exact sub-line jumping for options, feedback, Hint, and Explain), and a **single 1-click `Split Editor <-> Direct Edit` toggle**.
    - Click **`Save Content`** once errors reach `0`.
+
+### 7.1 External `.sdtf` File Association & Read-Only `.txt` / `.md` Opening
+
+StudyDrill automatically registers `.sdtf` as **StudyDrill Text Format (.sdtf)** with its custom document icon (`sdtf-file.ico`) on Windows on every launch (per-user `HKCU`, zero admin elevation required, automatically updating paths if the StudyDrill folder moves):
+
+- **Double-Click Any `.sdtf` File:** Double-clicking an `.sdtf` file in Windows Explorer opens it directly inside StudyDrill (both on cold start and when StudyDrill is already running via single-instance IPC).
+- **Open `.txt` and `.md` via "Open with":** StudyDrill registers as an optional handler for `.txt` and `.md` without changing your default text or Markdown editor. Files with `.txt` or `.md` extensions open in **Read-only** mode: if they contain SDTF text you can preview and import them, and if they are plain notes the diagnostics drawer shows where SDTF syntax is missing. Use **Save As (.sdtf)** or **Add to Library** to keep a copy without modifying the original file.
+- **Visual Direct Editing + Manual Save & Conflict Guard (`.sdtf`):** `.sdtf` files (up to a 2 MB hard cap for smooth live highlighting) open in **Visual Direct Editing** mode (or Split mode if syntax errors need fixing first). External files require **manual save** (`Save` or `Ctrl + S`) with `mtime` disk-conflict detection so external changes are never silently overwritten, and an unsaved-changes confirmation dialog protects you if you switch tabs or close the app before saving. Internal library chapters edited in **Organize Content (Main Studio)** auto-save safe non-destructive edits automatically.
+- **Add Copy to Library:** Click **`Add to Library`** to import an independent copy into **Home (General)**, any existing **Subject** (as a new chapter or appended to an existing chapter), or a new Subject, while leaving the external file untouched on disk.
+- You can also open any external `.sdtf`, `.txt`, or `.md` file from inside the app via **`Ctrl + K` -> Open External `.sdtf` File**.
 
 ---
 
-## 8. Organizing Content, Archive/Trash & Backups
+## 8. Organizing Content (Main Studio), Archive/Trash & Backups
 
-### 8.1 Organize Content (`OrganizeView`)
+### 8.1 Organize Content / Main Studio (`OrganizeView`)
 
-- **File-Tree Quick Editor (Default):** Expand subjects, chapters, and topics in a clean tree to inspect or edit raw `SDTF` inline with syntax diagnostics docked at the bottom.
-- **3 Safe Structural Wizards:**
-  1. **Split Chapter:** Select topics from a large chapter (or click **Select Second Half**) and move them into a new chapter.
-  2. **Merge Chapters:** Choose one **Target Chapter** and one or more **Source Chapters** to combine into it, then Archive (recommended) or Trash the empty sources.
-  3. **Merge Topics:** Combine multiple topics inside the same chapter into a single target topic.
-- **Safety Guarantee:** Every split/merge automatically creates a pre-operation SQLite snapshot and preserves **100% of question mastery progress**.
+- **File-Tree Studio:** Expand multiple subjects and chapters simultaneously (starts collapsed on fresh entry, or opens straight to the targeted chapter/topic when clicking **Edit in Studio** from a Subject or Chapter).
+- **Drag-and-Drop Chapter Move:** Drag any chapter onto another subject in the tree to move it safely with an automatic pre-operation SQLite snapshot and **100% of question mastery progress preserved**.
+- **Global Flagged Review Alerts:** Inspect every Flagged question across your library from the header alerts popover and jump straight to its chapter.
+- **Unified Inline Editor:** Edit raw SDTF in Visual Direct Edit or Split Code mode, run progress-preserving **Smart Sync** with `[@id: ...]` fingerprints, copy an **AI Audit** prompt from the compact dropdown, **Export .sdtf**, or switch to Study Guides, Question Bank, and Glossary with syntax diagnostics docked cleanly at the bottom of the tree.
 
 ### 8.2 Archive & Trash (`TrashArchiveView`)
 
@@ -182,29 +185,29 @@ Content Studio is the fastest way to author or import `SDTF v1` content:
 
 ### 8.3 Settings, Backups & Snapshots (`SettingsView`)
 
-- **General Tab:** Toggle sound effects, test audio cues, adjust master volume, toggle visual effects, and change UI language/theme.
+- **General Tab:** Toggle sound effects, test audio cues, adjust master volume, toggle visual effects, change UI language/theme, and configure **AI Prompt Defaults** (default Question & Explanation languages).
 - **Backups Tab:**
-  - **Portable `.sdbackup` Export / Import:** Exports your entire SQLite database (all subjects, chapters, study guides, primers, questions, glossary, mastery progress, and mock exam history) into a single `.sdbackup` file to transfer between computers or store safely.
+  - **Portable `.sdbackup` Export / Import:** Exports your entire SQLite database (all subjects, chapters, study guides, primers, questions, glossary, mastery progress, daily activity history, and mock exam history) into a single `.sdbackup` file to transfer between computers or store safely.
   - **Automatic & Manual Snapshots:** View timestamped safety snapshots created before destructive/structural operations, create a manual snapshot anytime, or restore any snapshot in one click.
 
 ---
 
 ## 9. Keyboard Shortcuts Reference
 
-Inline keyboard shortcut badges are **hidden by default** to keep the study screen calm and distraction-free, but **every shortcut works immediately** when pressed. Toggle inline badges anytime from **Help & Guide** or the `?` button in the bottom corner of a Drill Session.
+Inline keyboard shortcut badges are **hidden by default** to keep the study screen calm and distraction-free, while **every shortcut works immediately** on both Arabic and English Windows keyboard layouts. Toggle inline badges anytime from **Help & Guide** or the keyboard icon button in the bottom corner of a Drill Session.
 
 | Context | Shortcut | Action |
 |---|---|---|
 | **Global (Anywhere)** | `Ctrl + K` | Open Quick Search & Command Palette |
-| **Drill Session** | `1` – `4` | Select option `A` – `D` |
-| **Drill Session** | `T` / `F` | Select `True` / `False` on True/False questions |
+| **Editors (Quick / External)** | `Ctrl + S` | Save current document |
+| **Drill & Mock Session** | `1` – `4` | Select option `A` – `D` (`1` / `2` for True/False & Flashcards, `1`–`N` for Ordering) |
 | **Drill Session** | `U` | Toggle **Not Sure** (prevents lucky-guess mastery inflation) |
 | **Drill Session** | `H` | Reveal / hide **Hint** |
 | **Drill Session** | `B` | Toggle **Star / Bookmark** |
-| **Drill Session** | `G` | Toggle **Flag for Review** |
-| **Drill Session** | `E` | Open live **Edit Question** dialog |
-| **Drill Session** | `Enter` | Submit answer / Advance to **Next Question** |
-| **Drill Session** | `?` | Open the **Keyboard Shortcuts** popover |
+| **Drill & Mock Session** | `G` | Toggle **Flag for Review** |
+| **Drill Session** | `Enter` / `Space` | Submit answer, reveal flashcard, or advance to **Next Question** |
+| **Drill Session (Ordering)** | `Backspace` | Undo the last placed ordering step |
+| **Mock Exam** | `←` / `→` | Move between Previous and Next questions (RTL-aware) |
 
 ---
 

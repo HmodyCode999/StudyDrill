@@ -89,6 +89,17 @@ export function formatSdtfDiagnostic(diag: SdtfDiagnostic, t: TranslateFn): stri
   return diag.message;
 }
 
+export function formatSdtfDiagnosticHint(diag: SdtfDiagnostic, t: TranslateFn): string | null {
+  if (diag.hintKey && isTranslationKey(diag.hintKey)) {
+    return t(diag.hintKey, diag.params);
+  }
+  const byCode = `sdtf.hint.${diag.code}`;
+  if (isTranslationKey(byCode)) {
+    return t(byCode, diag.params);
+  }
+  return null;
+}
+
 export function formatErrorWithI18n(err: unknown, t: TranslateFn, fallbackKey?: TranslationKey): string {
   if (err instanceof BridgeError) {
     if (err.messageKey && isTranslationKey(err.messageKey)) {

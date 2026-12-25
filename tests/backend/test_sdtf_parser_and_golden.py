@@ -80,6 +80,14 @@ def test_sdtf_golden_fixture_cases(case: dict[str, Any]) -> None:
         for got_e, want_e in zip(result["errors"], expected["errors"], strict=True):
             assert got_e["code"] == want_e["code"]
             assert got_e["line"] == want_e["line"]
+            if "column" in want_e:
+                assert got_e.get("column") == want_e["column"]
+            if "end_column" in want_e:
+                assert got_e.get("end_column") == want_e["end_column"]
+            if "category" in want_e:
+                assert got_e.get("category") == want_e["category"]
+            if "offending_text" in want_e:
+                assert got_e.get("offending_text") == want_e["offending_text"]
 
     if "warning_codes" in expected:
         assert [w["code"] for w in result["warnings"]] == expected["warning_codes"]
@@ -88,6 +96,15 @@ def test_sdtf_golden_fixture_cases(case: dict[str, Any]) -> None:
         assert len(result["warnings"]) == len(expected["warnings"])
         for got_w, want_w in zip(result["warnings"], expected["warnings"], strict=True):
             assert got_w["code"] == want_w["code"]
+            assert got_w["line"] == want_w["line"]
+            if "column" in want_w:
+                assert got_w.get("column") == want_w["column"]
+            if "end_column" in want_w:
+                assert got_w.get("end_column") == want_w["end_column"]
+            if "category" in want_w:
+                assert got_w.get("category") == want_w["category"]
+            if "offending_text" in want_w:
+                assert got_w.get("offending_text") == want_w["offending_text"]
             assert got_w["line"] == want_w["line"]
 
 

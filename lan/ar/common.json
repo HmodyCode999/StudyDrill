@@ -11,6 +11,7 @@
   },
   "common": {
     "cancel": "إلغاء",
+    "done": "تم",
     "save": "حفظ",
     "saving": "جاري الحفظ...",
     "saveChanges": "حفظ التعديلات",

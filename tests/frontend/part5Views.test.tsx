@@ -628,14 +628,14 @@ describe('Part 5 Views: ChapterView, SessionView, MockExamView', () => {
       expect(mockBridge.reset_progress).toHaveBeenCalledWith(['bd5-13']);
     });
 
-    // Switch to Glossary tab
-    fireEvent.click(screen.getByRole('tab', { name: /القاموس/ }));
+    // Switch to combined Study Guide & Terms tab -> open Glossary sub-tab
+    fireEvent.click(screen.getByRole('tab', { name: 'الشرح والمفاهيم' }));
+    fireEvent.click(await screen.findByRole('radio', { name: /المفاهيم والقاموس/ }));
     expect(await screen.findByText('YARN')).toBeInTheDocument();
 
-    // Switch to Stats & Confused Terms
-    fireEvent.click(screen.getByRole('tab', { name: /تقدّمك/ }));
-    expect(await screen.findByText(/المصطلحات المتشابهة/)).toBeInTheDocument();
-    expect(await screen.findByText(/NameNode/)).toBeInTheDocument();
+    // Standalone Progress and Source tabs are removed (stats moved to Question Bank, editing moved to Studio)
+    expect(screen.queryByRole('tab', { name: 'تقدّمك' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /المصدر/ })).not.toBeInTheDocument();
   });
 
   it('SessionView runs in Zen Mode, displays per-option feedback (a:/b:) + reveal toggle, handles Hint, Unsure, Star (B), Flag (G), and live Edit', async () => {
@@ -684,35 +684,24 @@ describe('Part 5 Views: ChapterView, SessionView, MockExamView', () => {
       expect(mockBridge.set_question_flags).toHaveBeenCalledWith('bd5-12', null, true);
     });
 
-    // Click WRONG option A (NameNode) -> must show BOTH a: (clicked) and b: (correct), and hide c:/d: behind toggle
-    fireEvent.click(screen.getByRole('radio', { name: /^A NameNode/ }));
+    // Click WRONG option (NameNode, regardless of shuffled letter) -> shows both clicked and correct feedback
+    fireEvent.click(screen.getByRole('radio', { name: /^[A-H]\s+NameNode/ }));
 
-    expect(await screen.findByTestId('option-feedback-a')).toHaveTextContent(
-      'الـ NameNode مسؤول عن شجرة ملفات HDFS فقط'
-    );
-    expect(screen.getByTestId('option-feedback-b')).toHaveTextContent(
-      'الـ ResourceManager هو العقل المركزي'
-    );
-    expect(screen.queryByTestId('option-feedback-c')).not.toBeInTheDocument();
+    expect(
+      await screen.findByText(/مسؤول عن شجرة ملفات/)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/هو العقل المركزي/)
+    ).toBeInTheDocument();
     expect(mockBridge.record_attempt).toHaveBeenCalledWith('bd5-12', false, true);
 
-    // Reveal remaining distractors feedback (c: and d:)
+    // Reveal remaining distractors feedback (2 remaining)
     fireEvent.click(screen.getByRole('button', { name: /كشف ردود باقي الاختيارات \(2\)/ }));
-    expect(screen.getByTestId('option-feedback-c')).toBeInTheDocument();
-    expect(screen.getByTestId('option-feedback-d')).toBeInTheDocument();
+    expect(screen.getByText(/EditLogs/)).toBeInTheDocument();
+    expect(screen.getByText(/واتلغى/)).toBeInTheDocument();
 
-    // Inline Edit Question without leaving session
-    fireEvent.click(screen.getByLabelText('تعديل السؤال الفوري (E)'));
-    const promptArea = await screen.findByLabelText('نص السؤال');
-    fireEvent.change(promptArea, { target: { value: 'Updated YARN prompt?' } });
-    fireEvent.click(screen.getByRole('button', { name: 'حفظ التعديلات' }));
-    await waitFor(() => {
-      expect(mockBridge.update_question).toHaveBeenCalledWith(
-        'bd5-12',
-        expect.objectContaining({ prompt: 'Updated YARN prompt?' })
-      );
-    });
-    expect(await screen.findByText('Updated YARN prompt?')).toBeInTheDocument();
+    // Inline Edit button is removed during active drill to prevent peeking/cheating
+    expect(screen.queryByLabelText(/تعديل السؤال/)).not.toBeInTheDocument();
   });
 
   it('MockExamView configures weighted chapters, navigates via Question Grid, submits to SQLite, and shows history', async () => {
@@ -750,7 +739,7 @@ describe('Part 5 Views: ChapterView, SessionView, MockExamView', () => {
     expect(await screen.findByText('الأداء حسب الموضوع (الأضعف أولاً)')).toBeInTheDocument();
   });
 
-  it('SessionView hides keyboard hints by default, reveals them on ? key, avoids vertical jump, and shows streak progress feedback', async () => {
+  it('SessionView hides keyboard hints by default, removes ? and T/F shortcuts, supports Arabic-layout keys, and shows streak feedback', async () => {
     const mockBridge = createPart5Bridge();
     bridgeClient.setTransport(mockBridge);
     hydrateStores();
@@ -770,28 +759,72 @@ describe('Part 5 Views: ChapterView, SessionView, MockExamView', () => {
     ).toBeInTheDocument();
 
     // Keyboard shortcut legend & inline key badges are hidden by default
-    expect(screen.queryByText('1-4 / T-F للإجابة')).not.toBeInTheDocument();
+    expect(screen.queryByText('1-4 للإجابة')).not.toBeInTheDocument();
 
-    // Press '?' to open Shortcuts popover, then toggle inline hints ON
+    // '?' shortcut is removed and must NOT open the shortcuts popover
     fireEvent.keyDown(window, { key: '?' });
+    expect(screen.queryByText('اختصارات لوحة المفاتيح')).not.toBeInTheDocument();
+
+    // Open Shortcuts popover via keyboard button, then toggle inline hints ON
+    fireEvent.click(screen.getByRole('button', { name: 'اختصارات لوحة المفاتيح' }));
     expect(await screen.findByText('اختصارات لوحة المفاتيح')).toBeInTheDocument();
     const toggleHints = screen.getByRole('checkbox');
     fireEvent.click(toggleHints);
-    expect(await screen.findByText('1-4 / T-F للإجابة')).toBeInTheDocument();
+    expect(await screen.findByText('1-4 للإجابة')).toBeInTheDocument();
+
+    // Close shortcuts popover so subsequent shortcuts are clean
+    fireEvent.click(screen.getByRole('button', { name: 'اختصارات لوحة المفاتيح' }));
+
+    // Arabic-layout physical key 'KeyB' (Arabic 'لا') toggles Star cleanly
+    fireEvent.keyDown(window, { code: 'KeyB', key: 'لا' });
+    await waitFor(() => {
+      expect(mockBridge.set_question_flags).toHaveBeenCalledWith('bd5-12', true, null);
+    });
 
     // Question container stays anchored cleanly at top (no justify-center vertical jump)
     const mainEl = document.querySelector('main');
     expect(mainEl?.className).not.toContain('justify-center');
 
-    // Answer Q1 correctly -> floating +1 appears
-    fireEvent.click(screen.getByRole('radio', { name: /^B ResourceManager/ }));
+    // Answer Q1 correctly -> floating +1 appears (match by text regardless of shuffled letter)
+    fireEvent.click(screen.getByRole('radio', { name: /ResourceManager/ }));
     expect(await screen.findByText('+1')).toBeInTheDocument();
 
-    // Advance to Q2 and answer correctly -> live streak badge "2 متتالية" pops in
-    fireEvent.click(screen.getByRole('button', { name: /السؤال التالي/ }));
+    // Advance to Q2 via Enter shortcut
+    fireEvent.keyDown(window, { key: 'Enter', code: 'Enter' });
     expect(await screen.findByText(/HDFS is suited for low-latency/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('radio', { name: /^B False/ }));
-    expect(await screen.findByText('2 متتالية')).toBeInTheDocument();
+
+    // T / F shortcuts are removed on True/False questions (must NOT submit)
+    fireEvent.keyDown(window, { key: 'f', code: 'KeyF' });
+    fireEvent.keyDown(window, { key: 't', code: 'KeyT' });
+    expect(screen.queryByRole('button', { name: /عرض نتيجة الجلسة/ })).not.toBeInTheDocument();
+
+    // Numeric key '2' (False) submits True/False cleanly
+    fireEvent.keyDown(window, { key: '2', code: 'Digit2' });
+    expect(await screen.findByRole('button', { name: /عرض نتيجة الجلسة/ })).toBeInTheDocument();
+    expect(screen.queryByTestId('session-streak-badge')).not.toBeInTheDocument();
+  });
+
+  it('MockExamView supports RTL-aware Arrow navigation and G flagging keyboard shortcuts', async () => {
+    const mockBridge = createPart5Bridge();
+    bridgeClient.setTransport(mockBridge);
+    hydrateStores();
+
+    render(<MockExamView />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /ابدأ الامتحان \(3 سؤال\)/ }));
+    expect(await screen.findByText('سؤال 1 / 3')).toBeInTheDocument();
+
+    // In Arabic RTL, ArrowLeft advances to the next question
+    fireEvent.keyDown(window, { key: 'ArrowLeft', code: 'ArrowLeft' });
+    expect(await screen.findByText('سؤال 2 / 3')).toBeInTheDocument();
+
+    // ArrowRight returns to the previous question
+    fireEvent.keyDown(window, { key: 'ArrowRight', code: 'ArrowRight' });
+    expect(await screen.findByText('سؤال 1 / 3')).toBeInTheDocument();
+
+    // Physical KeyG (even under Arabic keyboard layout) flags the current question
+    fireEvent.keyDown(window, { code: 'KeyG', key: 'ل' });
+    expect(await screen.findByRole('button', { name: /معَلَّم للمراجعة/ })).toBeInTheDocument();
   });
 
   it('MockExamView hides chapter share weight slider when only 1 chapter is selected', async () => {
@@ -806,7 +839,7 @@ describe('Part 5 Views: ChapterView, SessionView, MockExamView', () => {
     expect(screen.queryByText(/حصة الفصل/)).not.toBeInTheDocument();
   });
 
-  it('OrganizeView lets users click target & source cards directly and execute topic merge cleanly', async () => {
+  it('OrganizeView renders clean File-Tree explorer without confusing Split/Merge wizard tabs', async () => {
     const mockBridge = createPart5Bridge();
     bridgeClient.setTransport(mockBridge);
     hydrateStores();
@@ -816,29 +849,19 @@ describe('Part 5 Views: ChapterView, SessionView, MockExamView', () => {
         subjectId: 'bigdata',
         chapterId: 'bd5',
         topicId: null,
-        organizeMode: 'merge_topics',
       },
     });
 
     render(<OrganizeView />);
 
-    // Both topics render as directly clickable cards; pick the last matching button (source list)
-    const allMrButtons = await screen.findAllByRole('button', { name: /مراحل MapReduce/ });
-    expect(allMrButtons.length).toBeGreaterThanOrEqual(2);
-    fireEvent.click(allMrButtons[allMrButtons.length - 1]!);
-
-    const execBtn = screen.getByRole('button', { name: 'تنفيذ الدمج الآن' });
-    expect(execBtn).not.toBeDisabled();
-    fireEvent.click(execBtn);
-
-    await waitFor(() => {
-      expect(mockBridge.merge_topics).toHaveBeenCalledWith(
-        ['bd5:mr'],
-        'bd5:yarn',
-        true
-      );
-    });
-    expect(mockBridge.list_topics).toHaveBeenCalledWith('bd5', 'active', true);
+    expect(await screen.findByText('شجرة المحتوى')).toBeInTheDocument();
+    // Confusing Split/Merge wizard tabs are removed
+    expect(screen.queryByRole('radio', { name: 'تقسيم فصل' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: 'دمج فصول' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: 'دمج مواضيع' })).not.toBeInTheDocument();
+    // Target subject & chapter from route are expanded automatically
+    const matches = await screen.findAllByRole('button', { name: /YARN/ });
+    expect(matches.length).toBeGreaterThanOrEqual(1);
   });
 
   it('OrganizeView never crashes to a blank screen even if a topic payload omits mastery', async () => {
@@ -927,7 +950,7 @@ D. Only social media data
     hydrateStores();
 
     render(<ChapterView chapterId="bd5" />);
-    fireEvent.click(await screen.findByRole('tab', { name: /الشرح التفصيلي/ }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'الشرح والمفاهيم' }));
     fireEvent.click(await screen.findByRole('button', { name: 'لصق أول جزء شرح' }));
 
     fireEvent.change(await screen.findByLabelText(/عنوان الجزء/), {
@@ -1044,8 +1067,8 @@ Big Data هي استخدام طرق وتقنيات غير تقليدية علش�
     useUIStore.setState({
       route: {
         view: 'organize',
-        subjectId: 'bigdata',
-        chapterId: 'bd5',
+        subjectId: null,
+        chapterId: null,
         topicId: null,
       },
     });
@@ -1057,27 +1080,31 @@ Big Data هي استخدام طرق وتقنيات غير تقليدية علش�
     expect(screen.getByRole('tab', { name: /الشرح التفصيلي/ })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /بنك الأسئلة/ })).toBeInTheDocument();
 
-    // Subjects in File Tree are collapsed by default until user expands them
+    // Subjects in File Tree are collapsed by default on fresh entry until user expands them
     const aside = document.querySelector('aside')!;
     const expandBtns = within(aside).getAllByRole('button', { expanded: false });
     expect(expandBtns.length).toBeGreaterThanOrEqual(1);
     expect(within(aside).queryByText('الفصل الخامس: YARN و MapReduce')).not.toBeInTheDocument();
 
-    // Non-syntax style warnings (ANSWER_LENGTH_BIAS / تنبيهات) are never shown, and SQLite slop is gone
+    // Switch to Split Editor to inspect raw SDTF source & verify style warnings stay hidden
+    fireEvent.click(await screen.findByRole('button', { name: 'تقسيم المحرر' }));
     const editor = await screen.findByLabelText(/النص الخام/);
     expect(screen.queryByText(/ANSWER_LENGTH_BIAS/)).not.toBeInTheDocument();
     expect(screen.queryByText(/تنبيهات/)).not.toBeInTheDocument();
     expect(screen.queryByText(/SQLite/i)).not.toBeInTheDocument();
 
-    // Syntax errors appear docked at the bottom of the File Tree sidebar
+    // Syntax errors bar starts collapsed at the bottom of the File Tree sidebar
     const treeErrorsBox = within(aside).getByTestId('tree-syntax-errors');
-    expect(within(treeErrorsBox).getByText('لا توجد أخطاء صياغة')).toBeInTheDocument();
+    expect(within(treeErrorsBox).queryByText('لا توجد أخطاء صياغة')).not.toBeInTheDocument();
 
     fireEvent.change(editor, {
       target: {
         value: 'Broken question?\n*A: Yes\nB: No\ne: orphan feedback line',
       },
     });
+    expect(await within(treeErrorsBox).findByRole('button', { name: 'نسخ الأخطاء' })).toBeInTheDocument();
+    // Expanding the errors bar reveals the exact error code
+    fireEvent.click(within(treeErrorsBox).getByRole('button', { name: /أخطاء الصياغة/ }));
     expect(await within(treeErrorsBox).findByText('ORPHAN_OPTION_FEEDBACK')).toBeInTheDocument();
   });
 

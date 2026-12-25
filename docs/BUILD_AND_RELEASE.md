@@ -1,4 +1,4 @@
-# StudyDrill v3.0 — Windows Build & Release Engineering Guide
+# StudyDrill v3.1: Windows Build & Release Engineering Guide
 
 > **Navigation:** [Back to README](../README.md) · [Architecture](./ARCHITECTURE.md) · [SDTF v1 Specification](./SDTF_SPECIFICATION.md) · [User Guide](./USER_GUIDE.md) · **Build & Release**
 
@@ -8,7 +8,7 @@
 
 Naive PyInstaller `--onefile` executables compress the Python interpreter, DLLs, and frontend static files into a single archive that **decompresses into `%TEMP%\_MEIxxxxx` on every single launch**. On Windows with Defender real-time scanning, that adds 3–8 seconds of cold-start latency and can leave orphaned temporary folders behind.
 
-StudyDrill's release pipeline ([`scripts/build_release.py`](../scripts/build_release.py)) avoids `--onefile` extraction completely and ships a **fast-startup standalone directory bundle** (`release/StudyDrill/StudyDrill.exe` + `_internal/`) packaged into a portable archive (`release/StudyDrill-v3.0.0-win64.zip`) with verified SHA-256 checksums:
+StudyDrill's release pipeline ([`scripts/build_release.py`](../scripts/build_release.py)) avoids `--onefile` extraction completely and ships a **fast-startup standalone directory bundle** (`release/StudyDrill/StudyDrill.exe` + `_internal/`) packaged into a portable archive (`release/StudyDrill-v3.1.0-win64.zip`) with verified SHA-256 checksums:
 
 - **Default Engine (`pyinstaller` `--onedir`):** Instant native launch (zero `%TEMP%` decompression), embedded multi-DPI application icon (`studydrill.ico`), Windows `VSVersionInfo` binary metadata, `--noconsole` (zero terminal flash), explicit PyWebView/pythonnet/bottle hidden imports, and aggressive exclusion of unused heavy modules (`tkinter`, `matplotlib`, `numpy`, `pandas`, `PyQt*`, `pytest`, etc.).
 - **Optional Engine (`nuitka` `--standalone`):** Compiles Python modules to native C/C++ with `--windows-console-mode=disable` and the exact same bundled data directories for maximum ahead-of-time startup speed and native binary optimization.
@@ -67,7 +67,7 @@ The build script bundles these exact read-only assets into `resource_root`:
 
 | Source in Repo | Destination in Bundle | Consumed By |
 |---|---|---|
-| `frontend/dist/` | `frontend/dist/` | `app.py` (PyWebView entry HTML + JS/CSS/icons) |
+| `frontend/dist/` | `frontend/dist/` | `app.py` (PyWebView entry HTML + JS/CSS + `studydrill.ico` & `sdtf-file.ico`) |
 | `backend/db/migrations/` | `backend/db/migrations/` | `backend/db/migrator.py` |
 | `backend/prompts/` | `backend/prompts/` | `backend/services/prompt_builder.py` (`sdtf_guide.md`) |
 | `AI.md` | `AI.md` | `backend/bridge_api.py` (`get_app_help_doc()`) |
@@ -111,14 +111,14 @@ release/
 ├── StudyDrill/                       # Unpacked standalone Windows distribution
 │   ├── StudyDrill.exe                # Signed-metadata native launcher (zero console)
 │   └── _internal/                    # Python runtime, PyWebView/WebView2 bindings, frontend/dist
-├── StudyDrill-v3.0.0-win64.zip       # Portable distribution archive for GitHub Releases
+├── StudyDrill-v3.1.0-win64.zip       # Portable distribution archive for GitHub Releases
 └── SHA256SUMS.txt                    # Cryptographic integrity hashes
 ```
 
 Users or CI pipelines can verify the downloaded ZIP in PowerShell:
 
 ```powershell
-Get-FileHash .\StudyDrill-v3.0.0-win64.zip -Algorithm SHA256
+Get-FileHash .\StudyDrill-v3.1.0-win64.zip -Algorithm SHA256
 Get-Content .\SHA256SUMS.txt
 ```
 
@@ -147,7 +147,7 @@ Run every check before tagging a release on GitHub (`https://github.com/HmodyCod
 5. **Version & Changelog Alignment:**
    - Verify `APP_VERSION` in [`backend/config.py`](../backend/config.py), `version` in [`package.json`](../package.json) and [`frontend/package.json`](../frontend/package.json), [`CHANGELOG.md`](../CHANGELOG.md), and [`AI.md`](../AI.md) all match.
 6. **Publish GitHub Release:**
-   - Create tag `v3.0.0` on `main` and upload `release/StudyDrill-v3.0.0-win64.zip` + `release/SHA256SUMS.txt`.
+   - Create tag `v3.1.0` on `main` and upload `release/StudyDrill-v3.1.0-win64.zip` + `release/SHA256SUMS.txt`.
 
 ---
 

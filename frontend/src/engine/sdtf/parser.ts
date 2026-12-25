@@ -27,6 +27,7 @@ import {
   applyDuplicateChecks,
   buildParseResult,
   checkAnswerLengthBias,
+  computeLineSpan,
   ID_TAG_RE,
   makeDiagnostic,
   normalizeOptionText,
@@ -41,19 +42,36 @@ import {
 const SUBJECT_HEADER_RE = /^\s*#\s*Subject\s*:\s*(.+?)\s*$/i;
 const CHAPTER_HEADER_RE = /^\s*##\s*Chapter\s*:\s*(.+?)\s*$/i;
 const TOPIC_HEADER_RE = /^\s*###\s*Topic\s*:\s*(.+?)\s*$/i;
+const MALFORMED_HEADER_RE = /^\s*(#{1,6})\s*(Subject|Chapter|Topic)(?:\s*:\s*(.*)|\s+(.*)|\s*)$/i;
+const MISSING_HASH_HEADER_RE = /^\s*(Subject|Chapter|Topic)\s*:\s*(.*)$/i;
+const UNKNOWN_HASH_HEADER_RE = /^\s*(#{1,6})\s+(.+?)\s*$/;
 
 const SUMMARY_RE = /^\s*Summary\s*:\s*(.+?)\s*$/i;
 const POINT_RE = /^\s*Point\s*:\s*(.+?)\s*$/i;
 const COMPARE_RE = /^\s*Compare\s*:\s*(.+?)\s*$/i;
 const TERM_RE = /^\s*Term\s*:\s*(.+?)\s*$/i;
+const EMPTY_PRIMER_DIRECTIVE_RE = /^\s*(Summary|Point|Compare|Term)\s*:\s*$/i;
+const MALFORMED_PRIMER_DIRECTIVE_RE = /^\s*(Summary|Point|Compare|Term)\s*([=\-\u2013])\s*(.*)$/i;
 
+const MALFORMED_ID_TAG_RE = /^\s*\[@id\b.*$/i;
 const Q_PREFIX_RE = /^\s*Q\s*:\s*(.+)$/;
 const OPTION_RE = /^\s*(\*)?([A-H]):\s*(.*)$/;
+const MALFORMED_OPTION_STAR_RE = /^\s*(\*\s+|\*{2,}\s*)([A-H]):\s*(.*)$/;
+const MALFORMED_OPTION_DELIM_RE = /^\s*(\*)?([A-H])\s*([).\-\u2013])\s+(.+)$/;
+const OPTION_OUT_OF_RANGE_RE = /^\s*(\*)?([I-PR-Z]):\s*(.*)$/;
 const FEEDBACK_RE = /^\s*([a-h]):\s*(.*)$/;
 const ORDER_RE = /^\s*(\d+): ?(.+)$/;
+const MALFORMED_ORDER_DELIM_RE = /^\s*(\d+)\s*([).\-\u2013])\s+(.+)$/;
+const NEXT_ORDER_LOOKAHEAD_RE = /^\s*\d+\s*[:).\-\u2013]\s+.+$/;
 const BULLET_RE = /^\s*-\s+(.+)$/;
+const EMPTY_BULLET_RE = /^\s*-\s*$/;
 
 const ANS_RE = /^\s*(?:Ans|Answer)\s*:\s*(.+?)\s*$/i;
+const EMPTY_ANS_RE = /^\s*(Ans|Answer)\s*:\s*$/i;
+const EMPTY_META_DIRECTIVE_RE = /^\s*(Ans|Answer|Explain|Hint|Ref|Tags|Source)\s*:\s*$/i;
+const ORPHAN_META_DIRECTIVE_RE = /^\s*(Ans|Answer|Hint|Ref|Tags|Source)\s*:\s*(.+?)\s*$/i;
+const MALFORMED_META_DIRECTIVE_RE =
+  /^\s*(Ans|Answer|Explain|Hint|Ref|Tags|Source)(?:\s*([=\-\u2013])\s*(.*)|\s+(.+))$/i;
 const EXPLAIN_RE = /^\s*Explain\s*:\s*(.*)$/i;
 const HINT_RE = /^\s*Hint\s*:\s*(.*)$/i;
 const REF_RE = /^\s*Ref\s*:\s*(.*)$/i;
@@ -506,12 +524,16 @@ function finalizeBlock(
     return buildQuestionDto(block, 'short', prompt, { accepted }, explanation);
   }
 
+  const snippet = prompt.slice(0, 60);
   errors.push(
     makeDiagnostic(
       'error',
       'UNRECOGNIZED_QUESTION_BLOCK',
       block.startLine,
-      "Question prompt has no options, 'Ans:', ordering steps, or flashcard bullets."
+      'Incomplete text block: expected options (A:/B:), an answer line (Ans:), ordering steps (1:/2:), or flashcard bullets (- ).',
+      'sdtf.diag.UNRECOGNIZED_QUESTION_BLOCK',
+      undefined,
+      { offendingText: snippet }
     )
   );
   return null;
@@ -699,12 +721,93 @@ export function parseSdtf(
       continue;
     }
 
+    const mBadHdr = MALFORMED_HEADER_RE.exec(rawLine);
+    if (mBadHdr) {
+      flushBlock();
+      const kindLower = mBadHdr[2]!.toLowerCase();
+      const expectedPrefix =
+        kindLower === 'subject'
+          ? '# Subject:'
+          : kindLower === 'chapter'
+            ? '## Chapter:'
+            : '### Topic:';
+      const span = computeLineSpan(rawLine);
+      errors.push(
+        makeDiagnostic(
+          'error',
+          'MALFORMED_HEADER',
+          lineNo,
+          `Malformed header '${span.offendingText}'; expected '${expectedPrefix} <title>'.`,
+          'sdtf.diag.MALFORMED_HEADER',
+          { snippet: span.offendingText, expectedPrefix },
+          span
+        )
+      );
+      continue;
+    }
+
+    if (block === null || (block.promptLines.length === 0 && !hasBodyOrMeta(block))) {
+      const mNoHash = MISSING_HASH_HEADER_RE.exec(rawLine);
+      if (mNoHash) {
+        flushBlock();
+        const kindLower = mNoHash[1]!.toLowerCase();
+        const expectedPrefix =
+          kindLower === 'subject'
+            ? '# Subject:'
+            : kindLower === 'chapter'
+              ? '## Chapter:'
+              : '### Topic:';
+        const span = computeLineSpan(rawLine);
+        errors.push(
+          makeDiagnostic(
+            'error',
+            'MALFORMED_HEADER',
+            lineNo,
+            `Header '${span.offendingText}' is missing its '#' prefix; expected '${expectedPrefix} <title>'.`,
+            'sdtf.diag.MALFORMED_HEADER',
+            { snippet: span.offendingText, expectedPrefix },
+            span
+          )
+        );
+        continue;
+      }
+
+      const mUnknownHdr = UNKNOWN_HASH_HEADER_RE.exec(rawLine);
+      if (mUnknownHdr) {
+        flushBlock();
+        const span = computeLineSpan(rawLine);
+        errors.push(
+          makeDiagnostic(
+            'error',
+            'UNKNOWN_HEADER_SYNTAX',
+            lineNo,
+            `Unrecognized header '${span.offendingText}'; use '# Subject:', '## Chapter:', or '### Topic:'.`,
+            'sdtf.diag.UNKNOWN_HEADER_SYNTAX',
+            { snippet: span.offendingText },
+            span
+          )
+        );
+        continue;
+      }
+    }
+
     m = ID_TAG_RE.exec(rawLine);
     if (m) {
       flushBlock();
       const rawId = m[1]!.trim();
       if (!rawId) {
-        errors.push(makeDiagnostic('error', 'INVALID_ID_TAG', lineNo, 'Empty [@id:] tag.'));
+        const span = computeLineSpan(rawLine);
+        errors.push(
+          makeDiagnostic(
+            'error',
+            'INVALID_ID_TAG',
+            lineNo,
+            'Empty [@id:] tag.',
+            'sdtf.diag.INVALID_ID_TAG',
+            undefined,
+            span
+          )
+        );
         continue;
       }
       block = createQuestionBlock(lineNo, {
@@ -716,8 +819,66 @@ export function parseSdtf(
       continue;
     }
 
+    const mBadId = MALFORMED_ID_TAG_RE.exec(rawLine);
+    if (mBadId) {
+      flushBlock();
+      const span = computeLineSpan(rawLine);
+      errors.push(
+        makeDiagnostic(
+          'error',
+          'MALFORMED_ID_TAG',
+          lineNo,
+          `Malformed [@id] tag '${span.offendingText}'; expected '[@id: question-id]'.`,
+          'sdtf.diag.MALFORMED_ID_TAG',
+          { snippet: span.offendingText },
+          span
+        )
+      );
+      continue;
+    }
+
     const inFreshQuestion = block !== null && !hasBodyOrMeta(block);
     if (!inFreshQuestion) {
+      const mEmptyDir = EMPTY_PRIMER_DIRECTIVE_RE.exec(rawLine);
+      if (mEmptyDir) {
+        flushBlock();
+        const directive = `${mEmptyDir[1]}:`;
+        const span = computeLineSpan(rawLine, directive);
+        errors.push(
+          makeDiagnostic(
+            'error',
+            'EMPTY_DIRECTIVE_VALUE',
+            lineNo,
+            `Directive '${directive}' is missing its value.`,
+            'sdtf.diag.EMPTY_DIRECTIVE_VALUE',
+            { directive },
+            span
+          )
+        );
+        continue;
+      }
+      const mBadPDir = MALFORMED_PRIMER_DIRECTIVE_RE.exec(rawLine);
+      if (mBadPDir) {
+        flushBlock();
+        const kw = mBadPDir[1]!;
+        const badDelim = mBadPDir[2]!;
+        const badTok = rawLine.includes(`${kw} ${badDelim}`)
+          ? `${kw} ${badDelim}`
+          : `${kw}${badDelim}`;
+        const span = computeLineSpan(rawLine, badTok);
+        errors.push(
+          makeDiagnostic(
+            'error',
+            'MALFORMED_DIRECTIVE',
+            lineNo,
+            `Use colon ':' after directive ('${kw}: ...') instead of '${badDelim}'.`,
+            'sdtf.diag.MALFORMED_DIRECTIVE',
+            { directive: kw, fixed: `${kw}:` },
+            span
+          )
+        );
+        continue;
+      }
       const mSum = SUMMARY_RE.exec(rawLine);
       if (mSum) {
         flushBlock();
@@ -780,6 +941,19 @@ export function parseSdtf(
           if (parsedCmp !== null) {
             const [a, b, diff] = parsedCmp;
             ensurePrimer(currentTopic).compare.push({ a, b, diff });
+          } else {
+            const span = computeLineSpan(rawLine);
+            warnings.push(
+              makeDiagnostic(
+                'warning',
+                'MALFORMED_COMPARE_DIRECTIVE',
+                lineNo,
+                "Compare: directive is missing '|' separator (expected 'Compare: A vs B | difference').",
+                'sdtf.diag.MALFORMED_COMPARE_DIRECTIVE',
+                undefined,
+                span
+              )
+            );
           }
         }
         continue;
@@ -813,12 +987,50 @@ export function parseSdtf(
       }
     }
 
+    const mBadStar = MALFORMED_OPTION_STAR_RE.exec(rawLine);
+    if (mBadStar) {
+      const badTok = `${mBadStar[1]}${mBadStar[2]}:`;
+      const fixedTok = `*${mBadStar[2]}:`;
+      const span = computeLineSpan(rawLine, badTok);
+      errors.push(
+        makeDiagnostic(
+          'error',
+          'MALFORMED_OPTION_STAR',
+          lineNo,
+          `Malformed correct-answer marker '${badTok}'; write '${fixedTok}' without spaces or extra stars.`,
+          'sdtf.diag.MALFORMED_OPTION_STAR',
+          { token: badTok, fixed: fixedTok },
+          span
+        )
+      );
+      qb.hasFatalError = true;
+      continue;
+    }
+
     const mOpt = OPTION_RE.exec(rawLine);
     if (mOpt) {
       const starred = Boolean(mOpt[1]);
       const letter = mOpt[2]!;
       const optText = mOpt[3]!.trim();
+      const marker = starred ? `*${letter}:` : `${letter}:`;
+      if (!optText) {
+        const span = computeLineSpan(rawLine, marker);
+        errors.push(
+          makeDiagnostic(
+            'error',
+            'EMPTY_OPTION_TEXT',
+            lineNo,
+            `Option '${marker}' has no text after the colon.`,
+            'sdtf.diag.EMPTY_OPTION_TEXT',
+            { marker },
+            span
+          )
+        );
+        qb.hasFatalError = true;
+        continue;
+      }
       if (qb.bodyKind !== null && qb.bodyKind !== 'choice') {
+        const span = computeLineSpan(rawLine, marker);
         errors.push(
           makeDiagnostic(
             'error',
@@ -826,7 +1038,8 @@ export function parseSdtf(
             lineNo,
             `Cannot mix option '${letter}:' with '${qb.bodyKind}' syntax.`,
             'sdtf.diag.MIXED_QUESTION_SYNTAX',
-            { token: `${letter}:`, bodyKind: qb.bodyKind }
+            { token: `${letter}:`, bodyKind: qb.bodyKind },
+            span
           )
         );
         qb.hasFatalError = true;
@@ -834,6 +1047,7 @@ export function parseSdtf(
       }
       qb.bodyKind = 'choice';
       if (qb.optionsByLetter.has(letter)) {
+        const span = computeLineSpan(rawLine, marker);
         errors.push(
           makeDiagnostic(
             'error',
@@ -841,7 +1055,8 @@ export function parseSdtf(
             lineNo,
             `Duplicate option letter '${letter}:' in the same question.`,
             'sdtf.diag.DUPLICATE_OPTION_LETTER',
-            { letter }
+            { letter },
+            span
           )
         );
         qb.hasFatalError = true;
@@ -850,6 +1065,7 @@ export function parseSdtf(
       const normOpt = normalizeOptionText(optText);
       const firstOptLine = qb.optionNormTexts.get(normOpt);
       if (firstOptLine !== undefined) {
+        const span = computeLineSpan(rawLine, optText);
         errors.push(
           makeDiagnostic(
             'error',
@@ -857,7 +1073,8 @@ export function parseSdtf(
             lineNo,
             `Duplicate option text '${optText}' (already declared at line ${firstOptLine}).`,
             'sdtf.diag.DUPLICATE_OPTION',
-            { optionText: optText, firstLine: firstOptLine }
+            { optionText: optText, firstLine: firstOptLine },
+            span
           )
         );
         qb.hasFatalError = true;
@@ -869,11 +1086,60 @@ export function parseSdtf(
       continue;
     }
 
+    if (qb.bodyKind === 'choice') {
+      const mOor = OPTION_OUT_OF_RANGE_RE.exec(rawLine);
+      if (mOor) {
+        const badLetter = mOor[2]!;
+        const badTok = `${mOor[1] ? '*' : ''}${badLetter}:`;
+        const span = computeLineSpan(rawLine, badTok);
+        errors.push(
+          makeDiagnostic(
+            'error',
+            'OPTION_LETTER_OUT_OF_RANGE',
+            lineNo,
+            `Option letter '${badLetter}:' is out of range (supported options: A: to H:).`,
+            'sdtf.diag.OPTION_LETTER_OUT_OF_RANGE',
+            { letter: badLetter },
+            span
+          )
+        );
+        qb.hasFatalError = true;
+        continue;
+      }
+    }
+
+    if (qb.promptLines.length > 0 || qb.bodyKind === 'choice') {
+      const mBadDelim = MALFORMED_OPTION_DELIM_RE.exec(rawLine);
+      if (mBadDelim) {
+        const star = mBadDelim[1] ? '*' : '';
+        const letter = mBadDelim[2]!;
+        const delim = mBadDelim[3]!;
+        const badTok = `${star}${letter}${delim}`;
+        const fixed = `${star}${letter}:`;
+        const span = computeLineSpan(rawLine, badTok);
+        errors.push(
+          makeDiagnostic(
+            'error',
+            'MALFORMED_OPTION_DELIMITER',
+            lineNo,
+            `Use colon ':' after option letter ('${fixed}') instead of '${delim}'.`,
+            'sdtf.diag.MALFORMED_OPTION_DELIMITER',
+            { token: badTok, fixed, delim },
+            span
+          )
+        );
+        qb.hasFatalError = true;
+        continue;
+      }
+    }
+
     const mFb = FEEDBACK_RE.exec(rawLine);
     if (mFb && qb.promptLines.length > 0) {
       const fbLetter = mFb[1]!.toUpperCase();
       const fbText = mFb[2]!.trim();
+      const rawFbTok = `${mFb[1]}:`;
       if (!qb.optionsByLetter.has(fbLetter)) {
+        const span = computeLineSpan(rawLine, rawFbTok);
         errors.push(
           makeDiagnostic(
             'error',
@@ -881,13 +1147,31 @@ export function parseSdtf(
             lineNo,
             `Feedback '${mFb[1]}:' has no matching uppercase option '${fbLetter}:'.`,
             'sdtf.diag.ORPHAN_OPTION_FEEDBACK',
-            { rawLetter: mFb[1]!, letter: fbLetter }
+            { rawLetter: mFb[1]!, letter: fbLetter },
+            span
+          )
+        );
+        qb.hasFatalError = true;
+        continue;
+      }
+      if (!fbText) {
+        const span = computeLineSpan(rawLine, rawFbTok);
+        errors.push(
+          makeDiagnostic(
+            'error',
+            'EMPTY_FEEDBACK_TEXT',
+            lineNo,
+            `Feedback '${mFb[1]}:' has no explanation text after the colon.`,
+            'sdtf.diag.EMPTY_FEEDBACK_TEXT',
+            { rawLetter: mFb[1]!, letter: fbLetter },
+            span
           )
         );
         qb.hasFatalError = true;
         continue;
       }
       if (qb.optionFeedback.has(fbLetter)) {
+        const span = computeLineSpan(rawLine, rawFbTok);
         warnings.push(
           makeDiagnostic(
             'warning',
@@ -895,7 +1179,8 @@ export function parseSdtf(
             lineNo,
             `Duplicate feedback for option '${fbLetter}:'; keeping latest.`,
             'sdtf.diag.DUPLICATE_OPTION_FEEDBACK',
-            { letter: fbLetter }
+            { letter: fbLetter },
+            span
           )
         );
       }
@@ -906,6 +1191,8 @@ export function parseSdtf(
     const mOrd = ORDER_RE.exec(rawLine);
     if (mOrd) {
       if (qb.bodyKind !== null && qb.bodyKind !== 'order') {
+        const tok = `${mOrd[1]}:`;
+        const span = computeLineSpan(rawLine, tok);
         errors.push(
           makeDiagnostic(
             'error',
@@ -913,7 +1200,8 @@ export function parseSdtf(
             lineNo,
             `Cannot mix ordering step '${mOrd[1]}:' with '${qb.bodyKind}' syntax.`,
             'sdtf.diag.MIXED_QUESTION_SYNTAX',
-            { token: `${mOrd[1]}:`, bodyKind: qb.bodyKind }
+            { token: tok, bodyKind: qb.bodyKind },
+            span
           )
         );
         qb.hasFatalError = true;
@@ -928,9 +1216,37 @@ export function parseSdtf(
       continue;
     }
 
+    if (qb.promptLines.length > 0) {
+      const mBadOrd = MALFORMED_ORDER_DELIM_RE.exec(rawLine);
+      if (mBadOrd) {
+        const nextLine = idx + 1 < lines.length ? lines[idx + 1]! : '';
+        if (qb.bodyKind === 'order' || NEXT_ORDER_LOOKAHEAD_RE.test(nextLine)) {
+          const numStr = mBadOrd[1]!;
+          const delim = mBadOrd[2]!;
+          const badTok = `${numStr}${delim}`;
+          const fixed = `${numStr}:`;
+          const span = computeLineSpan(rawLine, badTok);
+          errors.push(
+            makeDiagnostic(
+              'error',
+              'MALFORMED_ORDER_DELIMITER',
+              lineNo,
+              `Use colon ':' for ordering steps ('${fixed} ...') instead of '${delim}'.`,
+              'sdtf.diag.MALFORMED_ORDER_DELIMITER',
+              { token: badTok, fixed, delim },
+              span
+            )
+          );
+          qb.hasFatalError = true;
+          continue;
+        }
+      }
+    }
+
     const mBul = BULLET_RE.exec(rawLine);
     if (mBul) {
       if (qb.bodyKind !== null && qb.bodyKind !== 'flash') {
+        const span = computeLineSpan(rawLine, '-');
         errors.push(
           makeDiagnostic(
             'error',
@@ -938,7 +1254,8 @@ export function parseSdtf(
             lineNo,
             `Cannot mix flashcard bullet '-' with '${qb.bodyKind}' syntax.`,
             'sdtf.diag.MIXED_QUESTION_SYNTAX',
-            { token: '-', bodyKind: qb.bodyKind }
+            { token: '-', bodyKind: qb.bodyKind },
+            span
           )
         );
         qb.hasFatalError = true;
@@ -949,7 +1266,82 @@ export function parseSdtf(
       continue;
     }
 
+    if ((qb.promptLines.length > 0 || qb.bodyKind === 'flash') && EMPTY_BULLET_RE.test(rawLine)) {
+      const span = computeLineSpan(rawLine, '-');
+      errors.push(
+        makeDiagnostic(
+          'error',
+          'EMPTY_BULLET_TEXT',
+          lineNo,
+          "Flashcard bullet '-' has no text.",
+          'sdtf.diag.EMPTY_BULLET_TEXT',
+          undefined,
+          span
+        )
+      );
+      qb.hasFatalError = true;
+      continue;
+    }
+
+    if (qb.promptLines.length === 0) {
+      const mEmptyMeta = EMPTY_META_DIRECTIVE_RE.exec(rawLine);
+      if (mEmptyMeta) {
+        const directive = `${mEmptyMeta[1]}:`;
+        const span = computeLineSpan(rawLine, directive);
+        errors.push(
+          makeDiagnostic(
+            'error',
+            'EMPTY_DIRECTIVE_VALUE',
+            lineNo,
+            `Directive '${directive}' is missing its value.`,
+            'sdtf.diag.EMPTY_DIRECTIVE_VALUE',
+            { directive },
+            span
+          )
+        );
+        qb.hasFatalError = true;
+        continue;
+      }
+      const mOrphanMeta = ORPHAN_META_DIRECTIVE_RE.exec(rawLine);
+      if (mOrphanMeta) {
+        const directive = `${mOrphanMeta[1]}:`;
+        const span = computeLineSpan(rawLine, directive);
+        errors.push(
+          makeDiagnostic(
+            'error',
+            'ORPHAN_QUESTION_DIRECTIVE',
+            lineNo,
+            `Directive '${directive}' appeared without a question prompt above it.`,
+            'sdtf.diag.ORPHAN_QUESTION_DIRECTIVE',
+            { directive },
+            span
+          )
+        );
+        qb.hasFatalError = true;
+        continue;
+      }
+    }
+
     if (qb.promptLines.length > 0) {
+      const mEmptyAns = EMPTY_ANS_RE.exec(rawLine);
+      if (mEmptyAns) {
+        const directive = `${mEmptyAns[1]}:`;
+        const span = computeLineSpan(rawLine, directive);
+        errors.push(
+          makeDiagnostic(
+            'error',
+            'EMPTY_DIRECTIVE_VALUE',
+            lineNo,
+            `Directive '${directive}' is missing its answer value.`,
+            'sdtf.diag.EMPTY_DIRECTIVE_VALUE',
+            { directive },
+            span
+          )
+        );
+        qb.hasFatalError = true;
+        continue;
+      }
+
       const mAns = ANS_RE.exec(rawLine);
       if (mAns) {
         qb.ansValue = mAns[1]!.trim();
@@ -959,34 +1351,141 @@ export function parseSdtf(
 
       const mExp = EXPLAIN_RE.exec(rawLine);
       if (mExp) {
-        qb.explanationLines.push(mExp[1]!.trim());
+        const expVal = mExp[1]!.trim();
+        if (!expVal) {
+          const span = computeLineSpan(rawLine, 'Explain:');
+          errors.push(
+            makeDiagnostic(
+              'error',
+              'EMPTY_DIRECTIVE_VALUE',
+              lineNo,
+              "Directive 'Explain:' is missing its value.",
+              'sdtf.diag.EMPTY_DIRECTIVE_VALUE',
+              { directive: 'Explain:' },
+              span
+            )
+          );
+          qb.hasFatalError = true;
+          continue;
+        }
+        qb.explanationLines.push(expVal);
         continue;
       }
 
       const mHint = HINT_RE.exec(rawLine);
       if (mHint) {
-        qb.hint = mHint[1]!.trim();
+        const hintVal = mHint[1]!.trim();
+        if (!hintVal) {
+          const span = computeLineSpan(rawLine, 'Hint:');
+          errors.push(
+            makeDiagnostic(
+              'error',
+              'EMPTY_DIRECTIVE_VALUE',
+              lineNo,
+              "Directive 'Hint:' is missing its value.",
+              'sdtf.diag.EMPTY_DIRECTIVE_VALUE',
+              { directive: 'Hint:' },
+              span
+            )
+          );
+          qb.hasFatalError = true;
+          continue;
+        }
+        qb.hint = hintVal;
         continue;
       }
 
       const mRef = REF_RE.exec(rawLine);
       if (mRef) {
-        qb.ref = mRef[1]!.trim();
+        const refVal = mRef[1]!.trim();
+        if (!refVal) {
+          const span = computeLineSpan(rawLine, 'Ref:');
+          errors.push(
+            makeDiagnostic(
+              'error',
+              'EMPTY_DIRECTIVE_VALUE',
+              lineNo,
+              "Directive 'Ref:' is missing its value.",
+              'sdtf.diag.EMPTY_DIRECTIVE_VALUE',
+              { directive: 'Ref:' },
+              span
+            )
+          );
+          qb.hasFatalError = true;
+          continue;
+        }
+        qb.ref = refVal;
         continue;
       }
 
       const mTags = TAGS_RE.exec(rawLine);
       if (mTags) {
-        qb.tags = mTags[1]!
+        const parsedTags = mTags[1]!
           .split(TAGS_SPLIT_RE)
           .map((t) => t.trim())
           .filter(Boolean);
+        if (parsedTags.length === 0) {
+          const span = computeLineSpan(rawLine, 'Tags:');
+          errors.push(
+            makeDiagnostic(
+              'error',
+              'EMPTY_DIRECTIVE_VALUE',
+              lineNo,
+              "Directive 'Tags:' is missing its value.",
+              'sdtf.diag.EMPTY_DIRECTIVE_VALUE',
+              { directive: 'Tags:' },
+              span
+            )
+          );
+          qb.hasFatalError = true;
+          continue;
+        }
+        qb.tags = parsedTags;
         continue;
       }
 
       const mSrc = SOURCE_RE.exec(rawLine);
       if (mSrc) {
-        qb.source = mSrc[1]!.trim();
+        const srcVal = mSrc[1]!.trim();
+        if (!srcVal) {
+          const span = computeLineSpan(rawLine, 'Source:');
+          errors.push(
+            makeDiagnostic(
+              'error',
+              'EMPTY_DIRECTIVE_VALUE',
+              lineNo,
+              "Directive 'Source:' is missing its value.",
+              'sdtf.diag.EMPTY_DIRECTIVE_VALUE',
+              { directive: 'Source:' },
+              span
+            )
+          );
+          qb.hasFatalError = true;
+          continue;
+        }
+        qb.source = srcVal;
+        continue;
+      }
+
+      const mBadMeta = MALFORMED_META_DIRECTIVE_RE.exec(rawLine);
+      if (
+        mBadMeta &&
+        (mBadMeta[2] !== undefined || (hasBodyOrMeta(qb) && qb.explanationLines.length === 0))
+      ) {
+        const kw = mBadMeta[1]!;
+        const span = computeLineSpan(rawLine);
+        errors.push(
+          makeDiagnostic(
+            'error',
+            'MALFORMED_DIRECTIVE',
+            lineNo,
+            `Directive '${kw}' is missing a colon ':' (expected '${kw}: <value>').`,
+            'sdtf.diag.MALFORMED_DIRECTIVE',
+            { directive: kw, fixed: `${kw}:` },
+            span
+          )
+        );
+        qb.hasFatalError = true;
         continue;
       }
     }
@@ -996,6 +1495,7 @@ export function parseSdtf(
     } else if (qb.explanationLines.length > 0) {
       qb.explanationLines.push(stripped);
     } else {
+      const span = computeLineSpan(rawLine);
       errors.push(
         makeDiagnostic(
           'error',
@@ -1003,7 +1503,8 @@ export function parseSdtf(
           lineNo,
           `Unexpected line inside question block: '${stripped}'`,
           'sdtf.diag.UNEXPECTED_LINE',
-          { lineText: stripped }
+          { lineText: stripped },
+          span
         )
       );
       qb.hasFatalError = true;

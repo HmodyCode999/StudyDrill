@@ -3,21 +3,19 @@ import type { DragEndEvent } from '@dnd-kit/core';
 import { arrayMove } from '@dnd-kit/sortable';
 import {
   ChapterGlossaryTab,
-  ChapterStatsTab,
   ChapterStudyGuideTab,
   QuestionBankExplorer,
 } from '@/components/chapter';
 import {
   BidiText,
   Button,
-  IconMerge,
+  IconFileCode,
   IconPin,
-  IconPlus,
+  SegmentedControl,
   Tabs,
   WorkstationSkeleton,
   type TabItem,
 } from '@/components/primitives';
-import { SdtfSourceEditor } from '@/components/studio';
 import {
   getQuestionMasteryStatus,
   isObjectiveQuestion,
@@ -33,7 +31,8 @@ import { useCatalogStore, useSessionStore, useUIStore } from '@/stores';
 import type { Question, TopicWithDetails } from '@/types';
 import { ChapterDrillTab, type PoolTypeFilter } from './ChapterDrillTab';
 
-type ChapterTab = 'drill' | 'study_guide' | 'bank' | 'sdtf_source' | 'glossary' | 'stats';
+type ChapterTab = 'drill' | 'study_guide' | 'bank';
+type GuideSubTab = 'guide' | 'glossary';
 
 export interface ChapterViewProps {
   chapterId: string | null;
@@ -57,17 +56,30 @@ export function ChapterView({ chapterId, initialTopicId = null }: ChapterViewPro
   const togglePinChapter = useUIStore((s) => s.togglePinChapter);
 
   const [activeTab, setActiveTab] = useState<ChapterTab>('drill');
-  const [sourceTopicId, setSourceTopicId] = useState<string | null>(initialTopicId);
+  const [guideSubTab, setGuideSubTab] = useState<GuideSubTab>('guide');
+  const [flaggedCount, setFlaggedCount] = useState(0);
 
   const [sessionSize, setSessionSize] = useState<number>(20);
   const [typeFilter, setTypeFilter] = useState<PoolTypeFilter>('all');
   const [launching, setLaunching] = useState(false);
 
+  const refreshFlaggedCount = (cid: string) => {
+    void catalogService
+      .listQuestions({ chapter_id: cid, status: 'active', include_progress: false })
+      .then((list) => {
+        setFlaggedCount(list.filter((q) => q.is_flagged).length);
+      })
+      .catch(() => {
+        setFlaggedCount(0);
+      });
+  };
+
   useEffect(() => {
     setActiveTab('drill');
-    setSourceTopicId(initialTopicId);
+    setGuideSubTab('guide');
     if (chapterId) {
       void loadChapterDetail(chapterId);
+      refreshFlaggedCount(chapterId);
     }
   }, [chapterId, initialTopicId, loadChapterDetail]);
 
@@ -84,14 +96,15 @@ export function ChapterView({ chapterId, initialTopicId = null }: ChapterViewPro
 
   const studyGuidesCount = extractStudyGuides(chapter.meta).length;
 
-  // Ordered by study workflow: drill -> study guide -> glossary -> progress -> question bank -> SDTF source
+  // Streamlined 3-tab chapter workflow: Drill | Study Guide & Terms | Question Bank (with Flagged red dot)
   const tabItems: readonly TabItem<ChapterTab>[] = [
     { id: 'drill', label: t('chapter.tabDrill') },
-    { id: 'study_guide', label: t('chapter.tabStudyGuide', { count: studyGuidesCount }) },
-    { id: 'glossary', label: t('chapter.tabGlossary', { count: chapter.glossary_count }) },
-    { id: 'stats', label: t('chapter.tabStats') },
-    { id: 'bank', label: t('chapter.tabBank', { count: chapter.mastery.total }) },
-    { id: 'sdtf_source', label: t('chapter.tabSource') },
+    { id: 'study_guide', label: t('chapter.tabStudyGuide') },
+    {
+      id: 'bank',
+      label: t('chapter.tabBank', { count: chapter.mastery.total }),
+      alertCount: flaggedCount,
+    },
   ];
 
   const filterByType = (list: Question[]): Question[] => {
@@ -235,19 +248,19 @@ export function ChapterView({ chapterId, initialTopicId = null }: ChapterViewPro
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+    <div className="mx-auto max-w-6xl space-y-5 px-4 py-5 sm:px-6 lg:px-8">
       {/* Chapter Header */}
-      <header className="flex flex-wrap items-start justify-between gap-4">
+      <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 text-start">
           <h1 className="text-2xl font-bold text-ink">
             <BidiText>{chapter.name}</BidiText>
           </h1>
           {chapter.name_en ? (
-            <p className="mt-1 text-sm text-ink-muted">
+            <p className="mt-0.5 text-sm text-ink-muted">
               <bdi dir="ltr">{chapter.name_en}</bdi>
             </p>
           ) : null}
-          <p className="mt-2 text-sm tabular-nums text-ink-secondary">
+          <p className="mt-1.5 text-xs tabular-nums text-ink-secondary">
             {t('common.questionsCount', { count: chapter.mastery.total })}
             {' · '}
             {t('common.topicsCount', { count: topics.length })}
@@ -273,34 +286,18 @@ export function ChapterView({ chapterId, initialTopicId = null }: ChapterViewPro
               : t('chapter.pinToSidebar')}
           </Button>
           <Button
-            variant="ghost"
+            variant="secondary"
             size="sm"
-            leadingIcon={<IconMerge size={15} />}
-            disabled={topics.length < 2}
+            leadingIcon={<IconFileCode size={15} />}
             onClick={() =>
               navigate({
                 view: 'organize',
                 subjectId: chapter.subject_id,
                 chapterId: chapter.id,
-                organizeMode: 'merge_topics',
               })
             }
           >
-            {t('chapter.mergeTopics')}
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            leadingIcon={<IconPlus size={15} />}
-            onClick={() =>
-              navigate({
-                view: 'studio',
-                subjectId: chapter.subject_id,
-                chapterId: chapter.id,
-              })
-            }
-          >
-            {t('chapter.addContent')}
+            {t('chapter.openInStudio')}
           </Button>
         </div>
       </header>
@@ -332,22 +329,11 @@ export function ChapterView({ chapterId, initialTopicId = null }: ChapterViewPro
               chapterId: chapter.id,
             })
           }
-          onOpenMock={() =>
-            navigate({
-              view: 'mock',
-              subjectId: chapter.subject_id,
-              chapterId: chapter.id,
-            })
-          }
           onLaunchChapterDrill={(mode) => void handleLaunchChapterDrill(mode)}
           onLaunchTopicDrill={(topic) => void handleLaunchTopicDrill(topic)}
-          onEditTopicSdtf={(topicId) => {
-            setSourceTopicId(topicId);
-            setActiveTab('sdtf_source');
-          }}
-          onAddContent={(topicId) =>
+          onEditTopicSdtf={(topicId) =>
             navigate({
-              view: 'studio',
+              view: 'organize',
               subjectId: chapter.subject_id,
               chapterId: chapter.id,
               topicId: topicId ?? null,
@@ -358,37 +344,53 @@ export function ChapterView({ chapterId, initialTopicId = null }: ChapterViewPro
         />
       ) : null}
 
-      {/* TAB 2: Rich Detailed Study Guide (ChatGPT / Gemini / Markdown) */}
+      {/* TAB 2: Study Guide + Glossary Terms Combined */}
       {activeTab === 'study_guide' ? (
-        <ChapterStudyGuideTab
-          chapter={chapter}
-          onOpenStudio={() =>
-            navigate({
-              view: 'studio',
-              subjectId: chapter.subject_id,
-              chapterId: chapter.id,
-            })
-          }
-        />
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <SegmentedControl
+              ariaLabel={t('chapter.tabStudyGuide')}
+              value={guideSubTab}
+              onChange={setGuideSubTab}
+              options={[
+                {
+                  value: 'guide',
+                  label: t('chapter.tabStudyGuideSub', { count: studyGuidesCount }),
+                },
+                {
+                  value: 'glossary',
+                  label: t('chapter.tabGlossary', { count: chapter.glossary_count }),
+                },
+              ]}
+            />
+          </div>
+
+          {guideSubTab === 'guide' ? (
+            <ChapterStudyGuideTab
+              chapter={chapter}
+              onOpenStudio={() =>
+                navigate({
+                  view: 'organize',
+                  subjectId: chapter.subject_id,
+                  chapterId: chapter.id,
+                })
+              }
+            />
+          ) : (
+            <ChapterGlossaryTab chapter={chapter} />
+          )}
+        </div>
       ) : null}
 
-      {/* TAB 3: Question Bank Explorer */}
+      {/* TAB 3: Question Bank Explorer (with Mastery/Type strip & Flagged Alerts) */}
       {activeTab === 'bank' ? (
         <QuestionBankExplorer
           chapter={chapter}
-          onMutated={() => void loadChapterDetail(chapter.id)}
+          onMutated={() => {
+            void loadChapterDetail(chapter.id);
+            refreshFlaggedCount(chapter.id);
+          }}
         />
-      ) : null}
-
-      {/* TAB 3: Glossary */}
-      {activeTab === 'glossary' ? <ChapterGlossaryTab chapter={chapter} /> : null}
-
-      {/* TAB 4: Stats & Confused Terms Radar */}
-      {activeTab === 'stats' ? <ChapterStatsTab chapter={chapter} /> : null}
-
-      {/* TAB 5: Bidirectional SDTF Source Editor */}
-      {activeTab === 'sdtf_source' ? (
-        <SdtfSourceEditor chapter={chapter} initialTopicId={sourceTopicId} />
       ) : null}
     </div>
   );

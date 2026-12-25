@@ -51,6 +51,11 @@ import type {
 } from './question';
 import type {
   AiGuideData,
+  ExternalSdtfFile,
+  ExternalSdtfOpenResult,
+  ExternalSdtfSaveAsResult,
+  ExternalSdtfWriteResult,
+  FileAssociationStatus,
   PromptBuildOptions,
   PromptBuildResult,
   PromptMode,
@@ -64,6 +69,7 @@ export type SyncStatus = 'idle' | 'pending' | 'reconciled' | 'error';
 
 export type BridgeErrorCode =
   | 'NOT_FOUND'
+  | 'FORBIDDEN'
   | 'VALIDATION_ERROR'
   | 'CONFLICT'
   | 'DATABASE_ERROR'
@@ -102,6 +108,29 @@ export interface PingData {
 }
 
 export type PreferencesMap = Record<string, unknown>;
+
+export interface StudyAnalytics {
+  daily_goal: number;
+  daily_streak: number;
+  best_daily_streak: number;
+  best_session_streak?: number;
+  last_session_streak?: number;
+  best_session_streak_tier?: number;
+  session_streak_tiers?: { '10': number; '15': number; '20': number };
+  today_answered: number;
+  active_days_total: number;
+  total_answered_all_time: number;
+  answered_7d: number;
+  recent_7d_accuracy: number | null;
+  spaced_reviews: number;
+  long_term_retained: number;
+  short_term_only: number;
+  retention_rate: number | null;
+  mock_count: number;
+  mock_avg_score: number | null;
+  retained_by_subject: Record<string, number>;
+  mock_by_subject: Record<string, { count: number; avg_score: number | null }>;
+}
 
 export interface PyWebViewBridgeApi {
   // System Health & Preferences
@@ -201,6 +230,18 @@ export interface PyWebViewBridgeApi {
     chapter_id?: string | null,
     topic_id?: string | null
   ): Promise<ApiEnvelope<MasterySummary>>;
+  get_study_analytics(daily_goal?: number): Promise<ApiEnvelope<StudyAnalytics>>;
+  record_session_streak(
+    ending_streak: number,
+    scope_key?: string | null
+  ): Promise<
+    ApiEnvelope<{
+      last_streak: number;
+      best_streak: number;
+      best_tier: number;
+      tier_counts: { '10': number; '15': number; '20': number };
+    }>
+  >;
   get_progress_map(
     question_ids?: string[] | null
   ): Promise<ApiEnvelope<Record<string, QuestionProgress>>>;
@@ -292,6 +333,20 @@ export interface PyWebViewBridgeApi {
     target_topic_id: string,
     archive_sources?: boolean
   ): Promise<ApiEnvelope<MergeTopicsResult>>;
+  move_chapter(
+    chapter_id: string,
+    target_subject_id: string,
+    create_snapshot?: boolean
+  ): Promise<
+    ApiEnvelope<{
+      moved: boolean;
+      chapter: Chapter | null;
+      source_subject_id: string;
+      target_subject_id: string;
+      moved_question_count: number;
+      snapshot_id: string | null;
+    }>
+  >;
   bulk_move_questions(
     question_ids: string[],
     target_chapter_id: string,
@@ -353,6 +408,24 @@ export interface PyWebViewBridgeApi {
   open_text_dialog(
     file_types?: string[] | null
   ): Promise<ApiEnvelope<OpenTextDialogResult>>;
+
+  // External .sdtf File Lifecycle & Windows OS Association
+  consume_pending_external_file(): Promise<ApiEnvelope<{ file: ExternalSdtfFile | null }>>;
+  open_external_sdtf(file_path?: string | null): Promise<ApiEnvelope<ExternalSdtfOpenResult>>;
+  write_external_sdtf(
+    file_path: string,
+    content: string,
+    expected_mtime_ms?: number | null,
+    force?: boolean
+  ): Promise<ApiEnvelope<ExternalSdtfWriteResult>>;
+  save_external_sdtf_as(
+    content: string,
+    default_filename?: string
+  ): Promise<ApiEnvelope<ExternalSdtfSaveAsResult>>;
+  get_file_association_status(): Promise<ApiEnvelope<FileAssociationStatus>>;
+  register_file_association(): Promise<ApiEnvelope<FileAssociationStatus>>;
+  set_unsaved_changes(dirty: boolean): Promise<ApiEnvelope<{ dirty: boolean }>>;
+  confirm_app_close(): Promise<ApiEnvelope<{ closing: boolean }>>;
 }
 
 declare global {

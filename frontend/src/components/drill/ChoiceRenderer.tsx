@@ -24,6 +24,8 @@ export interface ChoiceRendererProps {
   revealOtherFeedback: boolean;
   onToggleRevealOther: () => void;
   onSubmit: (response: UserQuestionResponse) => void;
+  /** Optional display permutation mapping visual slot -> original option index (used for MCQ & Multi-Select). */
+  optionOrder?: number[];
 }
 
 type OptionState = 'idle' | 'selected' | 'correct' | 'wrong' | 'dim';
@@ -99,6 +101,7 @@ export function ChoiceRenderer({
   revealOtherFeedback,
   onToggleRevealOther,
   onSubmit,
+  optionOrder,
 }: ChoiceRendererProps) {
   const { t, isRTL } = useI18n();
   const uiDir = isRTL ? 'rtl' : 'ltr';
@@ -107,6 +110,10 @@ export function ChoiceRenderer({
   if (question.qtype === 'mcq') {
     const payload = question.payload as McqPayload;
     const options = payload.options ?? [];
+    const displayIndices =
+      optionOrder && optionOrder.length === options.length
+        ? optionOrder
+        : options.map((_, i) => i);
     const selectedIdx = submittedResponse?.kind === 'mcq' ? submittedResponse.selectedIndex : -1;
     const correctIdx = payload.answer;
     const showDrillEvaluation = mode === 'drill' && locked;
@@ -120,11 +127,12 @@ export function ChoiceRenderer({
 
     return (
       <div className="space-y-3" role="radiogroup" aria-label={t('drill.mcqGroupAria')}>
-        {options.map((optText, idx) => {
-          const letter = OPTION_LETTERS[idx] ?? String(idx + 1);
-          const isSelected = selectedIdx === idx;
-          const isCorrect = correctIdx === idx;
-          const fbText = getOptionFeedbackText(payload.option_feedback, idx);
+        {displayIndices.map((origIdx, displayIdx) => {
+          const optText = options[origIdx] ?? '';
+          const letter = OPTION_LETTERS[displayIdx] ?? String(displayIdx + 1);
+          const isSelected = selectedIdx === origIdx;
+          const isCorrect = correctIdx === origIdx;
+          const fbText = getOptionFeedbackText(payload.option_feedback, origIdx);
 
           const isPrimaryFeedback = isSelected || isCorrect;
           const showFeedback =
@@ -139,13 +147,13 @@ export function ChoiceRenderer({
           });
 
           return (
-            <div key={idx} className="space-y-1.5">
+            <div key={origIdx} className="space-y-1.5">
               <button
                 type="button"
                 role="radio"
                 aria-checked={isSelected}
                 disabled={locked && mode === 'drill'}
-                onClick={() => onSubmit({ kind: 'mcq', selectedIndex: idx })}
+                onClick={() => onSubmit({ kind: 'mcq', selectedIndex: origIdx })}
                 className={cn(
                   OPTION_BASE_CLASS,
                   locked && mode === 'drill' ? 'cursor-default' : 'cursor-pointer',
@@ -171,7 +179,7 @@ export function ChoiceRenderer({
 
                 <span className="flex shrink-0 items-center gap-2">
                   {!locked && showKeyboardHints ? (
-                    <Kbd className="hidden sm:inline-flex">{idx + 1}</Kbd>
+                    <Kbd className="hidden sm:inline-flex">{displayIdx + 1}</Kbd>
                   ) : null}
                   <OptionStateTag state={state} />
                 </span>
@@ -211,6 +219,10 @@ export function ChoiceRenderer({
   if (question.qtype === 'multi') {
     const payload = question.payload as MultiPayload;
     const options = payload.options ?? [];
+    const displayIndices =
+      optionOrder && optionOrder.length === options.length
+        ? optionOrder
+        : options.map((_, i) => i);
     const correctSet = new Set(payload.answers ?? []);
     const activeIndices =
       locked && submittedResponse?.kind === 'multi'
@@ -253,11 +265,12 @@ export function ChoiceRenderer({
         </div>
 
         <div className="space-y-3" role="group" aria-label={t('drill.multiGroupAria')}>
-          {options.map((optText, idx) => {
-            const letter = OPTION_LETTERS[idx] ?? String(idx + 1);
-            const isSelected = selectedSet.has(idx);
-            const isCorrect = correctSet.has(idx);
-            const fbText = getOptionFeedbackText(payload.option_feedback, idx);
+          {displayIndices.map((origIdx, displayIdx) => {
+            const optText = options[origIdx] ?? '';
+            const letter = OPTION_LETTERS[displayIdx] ?? String(displayIdx + 1);
+            const isSelected = selectedSet.has(origIdx);
+            const isCorrect = correctSet.has(origIdx);
+            const fbText = getOptionFeedbackText(payload.option_feedback, origIdx);
             const showFeedback =
               showDrillEvaluation &&
               Boolean(fbText) &&
@@ -270,13 +283,13 @@ export function ChoiceRenderer({
             });
 
             return (
-              <div key={idx} className="space-y-1.5">
+              <div key={origIdx} className="space-y-1.5">
                 <button
                   type="button"
                   role="checkbox"
                   aria-checked={isSelected}
                   disabled={locked && mode === 'drill'}
-                  onClick={() => toggleOption(idx)}
+                  onClick={() => toggleOption(origIdx)}
                   className={cn(
                     OPTION_BASE_CLASS,
                     locked && mode === 'drill' ? 'cursor-default' : 'cursor-pointer',
@@ -304,7 +317,12 @@ export function ChoiceRenderer({
                     </span>
                   </span>
 
-                  <OptionStateTag state={state} />
+                  <span className="flex shrink-0 items-center gap-2">
+                    {!locked && showKeyboardHints ? (
+                      <Kbd className="hidden sm:inline-flex">{displayIdx + 1}</Kbd>
+                    ) : null}
+                    <OptionStateTag state={state} />
+                  </span>
                 </button>
 
                 {showFeedback ? (
@@ -357,8 +375,8 @@ export function ChoiceRenderer({
   const showDrillEvaluation = mode === 'drill' && locked;
 
   const choices = [
-    { idx: 0, letter: 'A', value: true, label: t('common.trueLabel'), keyHint: '1 / T' },
-    { idx: 1, letter: 'B', value: false, label: t('common.falseLabel'), keyHint: '2 / F' },
+    { idx: 0, letter: 'A', value: true, label: t('common.trueLabel'), keyHint: '1' },
+    { idx: 1, letter: 'B', value: false, label: t('common.falseLabel'), keyHint: '2' },
   ];
 
   const otherFeedbackCount = showDrillEvaluation

@@ -769,13 +769,33 @@ def import_sdtf_bundle(
                 raise KeyError(f"Target chapter not found: {target_chapter_id!r}")
             active_subject_id = ch["subject_id"]
 
+        # Helper: auto-ensure the default 'general' ("الرئيسية") category when adding standalone chapters/topics
+        def _ensure_general_subject() -> str:
+            existing_general = catalog.get_subject("general")
+            if existing_general is not None:
+                if existing_general.get("status") != "active":
+                    catalog.set_subject_status("general", "active")
+                return str(existing_general["id"])
+            created_general = catalog.create_subject(
+                subject_id="general",
+                name="الرئيسية",
+                name_en="General",
+                code="",
+                description="فصول ومجموعات مضافة مباشرة في الرئيسية",
+                icon="inbox",
+                color="#64748b",
+            )
+            created_subjects.append(created_general["id"])
+            return str(created_general["id"])
+
         # Resolve or create chapters
         chapter_map: dict[str, str] = {}
         active_chapter_id = target_chapter_id
         for ch_decl in parsed["chapters"]:
             sid = subject_map.get(ch_decl["subject_id"]) if ch_decl.get("subject_id") else active_subject_id
             if not sid:
-                raise ValueError("Cannot create chapter without a target subject or '# Subject:' header")
+                sid = _ensure_general_subject()
+                active_subject_id = sid
             existing_ch = catalog.get_chapter(ch_decl["id"])
             if existing_ch is None:
                 created_c = catalog.create_chapter(
@@ -793,7 +813,19 @@ def import_sdtf_bundle(
                 active_chapter_id = cid
 
         if active_chapter_id is None and (parsed["topics"] or parsed["questions"] or parsed["glossary"]):
-            raise ValueError("Cannot import topics/questions without a target chapter or '## Chapter:' header")
+            if not active_subject_id:
+                active_subject_id = _ensure_general_subject()
+            inferred_ch_name = (
+                parsed["topics"][0]["title"]
+                if parsed["topics"]
+                else "فصل جديد"
+            )
+            created_auto_ch = catalog.create_chapter(
+                subject_id=active_subject_id,
+                name=inferred_ch_name,
+            )
+            created_chapters.append(created_auto_ch["id"])
+            active_chapter_id = created_auto_ch["id"]
 
         # Resolve or create topics and primers
         topic_map: dict[tuple[str, str], str] = {}

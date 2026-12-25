@@ -337,7 +337,7 @@ export function MockExamView() {
               results.length > 0 ? Math.round((correctCount / results.length) * 100) : 0;
             return { savedExam: examRecord, pct: scorePct };
           },
-          { minMs: 650, label: t('mock.grading') }
+          { minMs: 550, label: t('mock.grading') }
         );
 
         setCompletedExam(savedExam);

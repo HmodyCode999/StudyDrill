@@ -85,6 +85,7 @@ import {
   TerminalWindowIcon,
   TranslateIcon,
   TrashIcon,
+  TrayIcon,
   TrophyIcon,
   UploadSimpleIcon,
   WarningCircleIcon,
@@ -163,6 +164,7 @@ export const IconGithub = withLightWeight(GithubLogoIcon, 'IconGithub');
 export const IconGlobe = withLightWeight(GlobeIcon, 'IconGlobe');
 export const IconGraduation = withLightWeight(GraduationCapIcon, 'IconGraduation');
 export const IconGrid = withLightWeight(SquaresFourIcon, 'IconGrid');
+export const IconInbox = withLightWeight(TrayIcon, 'IconInbox');
 export const IconInfo = withLightWeight(InfoIcon, 'IconInfo');
 export const IconKeyboard = withLightWeight(KeyboardIcon, 'IconKeyboard');
 export const IconLayers = withLightWeight(StackSimpleIcon, 'IconLayers');
@@ -298,6 +300,8 @@ const SUBJECT_ICON_MAP: Record<string, ComponentType<AppIconProps>> = {
   languages: IconTranslate,
   graduation: IconGraduation,
   academic: IconGraduation,
+  inbox: IconInbox,
+  general: IconInbox,
 };
 
 export function SubjectGlyph({

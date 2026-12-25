@@ -8,8 +8,6 @@ import {
   IconDownload,
   IconEdit,
   IconExam,
-  IconFlame,
-  IconMerge,
   IconPin,
   IconPlay,
   IconPlus,
@@ -39,9 +37,7 @@ export interface SubjectHeaderCardProps {
   onTogglePin?: () => void;
   onEditSubject: () => void;
   onStartReview: () => void;
-  onStartCram: () => void;
   onStartMock: () => void;
-  onOpenMerge: () => void;
   onImportPackage: () => void;
   onExportSubject: () => void;
   onAddChapter: () => void;
@@ -58,9 +54,7 @@ export function SubjectHeaderCard({
   onTogglePin,
   onEditSubject,
   onStartReview,
-  onStartCram,
   onStartMock,
-  onOpenMerge,
   onImportPackage,
   onExportSubject,
   onAddChapter,
@@ -195,16 +189,6 @@ export function SubjectHeaderCard({
           <Button
             variant="secondary"
             size="md"
-            leadingIcon={<IconFlame size={15} className="text-warning" />}
-            disabled={subject.mastery.total === 0}
-            onClick={onStartCram}
-          >
-            {t('subject.cramReview')}
-          </Button>
-
-          <Button
-            variant="secondary"
-            size="md"
             leadingIcon={<IconExam size={15} className="text-accent" />}
             disabled={subject.mastery.total === 0}
             onClick={onStartMock}
@@ -235,17 +219,6 @@ export function SubjectHeaderCard({
               </Button>
             </PopoverTrigger>
             <PopoverContent align="end" className="w-56 p-1.5">
-              <PopoverClose asChild>
-                <button
-                  type="button"
-                  disabled={chaptersCount < 2}
-                  onClick={onOpenMerge}
-                  className={MENU_ITEM_CLASS}
-                >
-                  <IconMerge size={16} className="text-ink-muted" />
-                  <span>{t('subject.mergeChapters')}</span>
-                </button>
-              </PopoverClose>
               <PopoverClose asChild>
                 <button
                   type="button"

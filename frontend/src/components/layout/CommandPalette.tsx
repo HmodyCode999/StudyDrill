@@ -8,6 +8,7 @@ import {
   IconCommand,
   IconDatabase,
   IconExam,
+  IconFileCode,
   IconFolder,
   IconGear,
   IconMoon,
@@ -23,7 +24,9 @@ import {
   SubjectGlyph,
 } from '@/components/primitives';
 import { useI18n } from '@/engine/i18n';
+import { matchesShortcutKey } from '@/engine/platform';
 import { cn } from '@/engine/theme';
+import { studioService } from '@/services';
 import { useCatalogStore, useUIStore } from '@/stores';
 
 interface CommandItem {
@@ -43,6 +46,7 @@ export function CommandPalette() {
   const setOpen = useUIStore((s) => s.setCommandPaletteOpen);
   const toggleCommandPalette = useUIStore((s) => s.toggleCommandPalette);
   const navigate = useUIStore((s) => s.navigate);
+  const openExternalFile = useUIStore((s) => s.openExternalFile);
   const theme = useUIStore((s) => s.theme);
   const setTheme = useUIStore((s) => s.setTheme);
   const toggleTheme = useUIStore((s) => s.toggleTheme);
@@ -60,7 +64,11 @@ export function CommandPalette() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
+        matchesShortcutKey(event, 'KeyK', 'k')
+      ) {
         event.preventDefault();
         toggleCommandPalette();
       }
@@ -102,6 +110,27 @@ export function CommandPalette() {
             chapterId: route.chapterId,
           });
           setOpen(false);
+        },
+      },
+      {
+        id: 'act-open-external-sdtf',
+        group: groupActions,
+        label: t('layout.commandPalette.openExternalSdtfLabel'),
+        subtitle: t('layout.commandPalette.openExternalSdtfSub'),
+        keywords: 'open file sdtf external document edit auto save',
+        icon: <IconFileCode size={16} className="text-accent" />,
+        onSelect: () => {
+          setOpen(false);
+          void studioService
+            .openExternalSdtf(null)
+            .then((res) => {
+              if (!res.cancelled && res.file) {
+                openExternalFile(res.file);
+              }
+            })
+            .catch(() => {
+              navigate({ view: 'external_file' });
+            });
         },
       },
       {
@@ -311,6 +340,7 @@ export function CommandPalette() {
     chapters,
     subjectLookup,
     navigate,
+    openExternalFile,
     setOpen,
     theme,
     setTheme,

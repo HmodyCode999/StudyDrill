@@ -11,7 +11,6 @@ import {
   IconStar,
   IconTrash,
   IconUndo,
-  SegmentedControl,
   Select,
 } from '@/components/primitives';
 import { MASTERY_LABEL_KEYS, QUESTION_TYPE_LABEL_KEYS } from '@/engine/drill';
@@ -23,8 +22,6 @@ export interface QuestionBankToolbarProps {
   chapter: ChapterDetail;
   chapters: Chapter[];
   subjectNameMap: Map<string, string>;
-  scope: 'chapter' | 'all';
-  onScopeChange: (scope: 'chapter' | 'all') => void;
   searchQuery: string;
   onSearchChange: (q: string) => void;
   statusFilter: MasteryStatus | 'all';
@@ -62,8 +59,6 @@ export function QuestionBankToolbar({
   chapter,
   chapters,
   subjectNameMap,
-  scope,
-  onScopeChange,
   searchQuery,
   onSearchChange,
   statusFilter,
@@ -101,9 +96,9 @@ export function QuestionBankToolbar({
   return (
     <>
       <DoubleBezelPlate padding="sm">
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative min-w-[240px] flex-1">
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[220px] flex-1">
               <IconSearch
                 size={15}
                 className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-ink-muted"
@@ -114,26 +109,16 @@ export function QuestionBankToolbar({
                 onChange={(e) => onSearchChange(e.target.value)}
                 placeholder={t('chapter.bank.searchPlaceholder')}
                 aria-label={t('chapter.bank.searchAria')}
-                className="h-10 w-full rounded-[10px] border border-control bg-surface-subtle ps-9 pe-3 text-sm text-ink focus:border-accent focus:outline-none"
+                className="h-9 w-full rounded-[10px] border border-control bg-surface-subtle ps-9 pe-3 text-sm text-ink focus:border-accent focus:outline-none"
               />
             </div>
 
-            {/* Scope switcher: This chapter vs Global bank */}
-            <SegmentedControl
-              ariaLabel={t('chapter.bank.searchAria')}
-              value={scope}
-              onChange={onScopeChange}
-              options={[
-                { value: 'chapter', label: t('chapter.bank.scopeChapter') },
-                { value: 'all', label: t('chapter.bank.scopeAll') },
-              ]}
-            />
-
             <Select
               ariaLabel={t('chapter.bank.typeFilterAria')}
+              size="sm"
               value={qtypeFilter}
               onChange={(val) => onQtypeFilterChange(val as QuestionType | 'all')}
-              className="min-w-[140px] bg-surface-subtle"
+              className="min-w-[130px] bg-surface-subtle"
               options={[
                 { value: 'all', label: t('chapter.bank.allTypes') },
                 ...(Object.keys(QUESTION_TYPE_LABEL_KEYS) as QuestionType[]).map((qt) => ({
@@ -143,12 +128,13 @@ export function QuestionBankToolbar({
               ]}
             />
 
-            {scope === 'chapter' && chapter.topics.length > 0 ? (
+            {chapter.topics.length > 0 ? (
               <Select
                 ariaLabel={t('chapter.bank.topicFilterAria')}
+                size="sm"
                 value={topicFilter}
                 onChange={onTopicFilterChange}
-                className="min-w-[160px] max-w-[210px] bg-surface-subtle"
+                className="min-w-[150px] max-w-[210px] bg-surface-subtle"
                 options={[
                   { value: 'all', label: t('chapter.bank.allTopics') },
                   ...chapter.topics.map((topic) => ({
@@ -161,16 +147,16 @@ export function QuestionBankToolbar({
             ) : null}
           </div>
 
-          {/* Mastery status & flag pills */}
+          {/* Streamlined essential status & review pills */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
-              {(['all', 'new', 'learning', 'weak', 'mastered'] as const).map((st) => (
+              {(['all', 'mastered', 'weak', 'learning', 'new'] as const).map((st) => (
                 <button
                   key={st}
                   type="button"
                   onClick={() => onStatusFilterChange(st)}
                   className={cn(
-                    'h-8 cursor-pointer rounded-full border px-3 text-xs font-semibold transition-colors',
+                    'h-7 cursor-pointer rounded-full border px-2.5 text-xs font-semibold transition-colors',
                     statusFilter === st
                       ? 'border-accent bg-accent/14 text-ink ring-1 ring-inset ring-accent'
                       : 'border-control bg-surface-subtle text-ink-secondary hover:text-ink'
@@ -180,20 +166,20 @@ export function QuestionBankToolbar({
                 </button>
               ))}
 
-              <span className="mx-1 h-4 w-px bg-hairline" />
+              <span className="mx-0.5 h-4 w-px bg-hairline" />
 
               <button
                 type="button"
                 aria-pressed={starredOnly}
                 onClick={onToggleStarredOnly}
                 className={cn(
-                  'inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors',
+                  'inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold transition-colors',
                   starredOnly
                     ? 'border-warning bg-warning/16 text-ink'
                     : 'border-control bg-surface-subtle text-ink-secondary hover:text-ink'
                 )}
               >
-                <IconStar size={13} filled={starredOnly} />
+                <IconStar size={12} filled={starredOnly} />
                 <span>{t('chapter.bank.starredOnly')}</span>
               </button>
 
@@ -202,13 +188,13 @@ export function QuestionBankToolbar({
                 aria-pressed={flaggedOnly}
                 onClick={onToggleFlaggedOnly}
                 className={cn(
-                  'inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors',
+                  'inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold transition-colors',
                   flaggedOnly
                     ? 'border-danger bg-danger/14 text-ink'
                     : 'border-control bg-surface-subtle text-ink-secondary hover:text-ink'
                 )}
               >
-                <IconFlag size={13} filled={flaggedOnly} />
+                <IconFlag size={12} filled={flaggedOnly} />
                 <span>{t('chapter.bank.flaggedOnly')}</span>
               </button>
             </div>
@@ -236,12 +222,12 @@ export function QuestionBankToolbar({
         </div>
       </DoubleBezelPlate>
 
-      {/* Bulk Action Bar */}
+      {/* Non-jumping Floating Bottom Bulk Action Pill */}
       {selectedCount > 0 ? (
         <div
           role="region"
           aria-label={t('chapter.bank.bulkRegionAria')}
-          className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-accent/40 bg-accent/10 px-4 py-2.5"
+          className="fixed bottom-7 left-1/2 z-[var(--z-sticky)] flex max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-full border border-accent/40 bg-surface-card/95 px-4 py-2 shadow-xl backdrop-blur-md"
         >
           <div className="flex items-center gap-2">
             <Badge tone="accent" className="font-mono">

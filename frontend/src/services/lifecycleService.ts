@@ -11,6 +11,10 @@ export const lifecycleService = {
   setPreference: (key: string, value: unknown) => bridge.setPreference(key, value),
   setNativeTheme: (theme: 'dark' | 'light' | 'paper') => bridge.setNativeTheme(theme),
   deletePreference: (key: string) => bridge.deletePreference(key),
+  getFileAssociationStatus: () => bridge.getFileAssociationStatus(),
+  registerFileAssociation: () => bridge.registerFileAssociation(),
+  setHasUnsavedChanges: (dirty: boolean) => bridge.setUnsavedChanges(dirty),
+  confirmAppClose: () => bridge.confirmAppClose(),
 
   // Lifecycle state transitions
   archiveEntity: (entityType: EntityType, entityId: string) =>

@@ -659,6 +659,91 @@ class StructureOpsService:
         )
 
     # ------------------------------------------------------------------
+    # Move Chapter Across Subjects (100% progress-preserving via ON UPDATE CASCADE)
+    # ------------------------------------------------------------------
+
+    def move_chapter(
+        self,
+        chapter_id: str,
+        target_subject_id: str,
+        *,
+        create_snapshot: bool = True,
+    ) -> dict[str, Any]:
+        """Move an entire chapter (with all topics, questions, progress, and glossary) to another subject."""
+        chapter = self._catalog.get_chapter(chapter_id)
+        if chapter is None:
+            raise KeyError(f"Chapter not found: {chapter_id!r}")
+        target_subject = self._catalog.get_subject(target_subject_id)
+        if target_subject is None:
+            raise KeyError(f"Target subject not found: {target_subject_id!r}")
+
+        source_subject_id = str(chapter["subject_id"])
+        if source_subject_id == target_subject_id:
+            return {
+                "moved": False,
+                "chapter": chapter,
+                "source_subject_id": source_subject_id,
+                "target_subject_id": target_subject_id,
+                "moved_question_count": self._questions.count_questions(
+                    chapter_id=chapter_id, status="active"
+                ),
+                "snapshot_id": None,
+            }
+
+        snapshot_id: str | None = None
+        if create_snapshot:
+            snap = self._backup.create_json_snapshot(
+                reason="pre_move_chapter",
+                label=f"Auto snapshot before moving chapter {chapter_id} to {target_subject_id}",
+                entity_type="chapter",
+                entity_id=chapter_id,
+            )
+            snapshot_id = snap["id"]
+
+        now = _utc_now()
+        with self._db.transaction() as conn:
+            next_order = int(
+                conn.execute(
+                    "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM chapters WHERE subject_id = ?;",
+                    (target_subject_id,),
+                ).fetchone()[0]
+            )
+            next_num = int(
+                conn.execute(
+                    "SELECT COALESCE(MAX(num), 0) + 1 FROM chapters WHERE subject_id = ? AND status = 'active';",
+                    (target_subject_id,),
+                ).fetchone()[0]
+            )
+            # Composite FK (chapter_id, subject_id) ON UPDATE CASCADE updates questions & glossary_terms atomically!
+            conn.execute(
+                """
+                UPDATE chapters
+                SET subject_id = ?, sort_order = ?, num = ?, updated_at = ?
+                WHERE id = ?;
+                """,
+                (target_subject_id, next_order, next_num, now, chapter_id),
+            )
+            conn.execute(
+                """
+                UPDATE active_sessions
+                SET subject_id = ?, updated_at = ?
+                WHERE chapter_id = ?;
+                """,
+                (target_subject_id, now, chapter_id),
+            )
+
+        updated_chapter = self._catalog.get_chapter(chapter_id)
+        moved_q_count = self._questions.count_questions(chapter_id=chapter_id, status="active")
+        return {
+            "moved": True,
+            "chapter": updated_chapter,
+            "source_subject_id": source_subject_id,
+            "target_subject_id": target_subject_id,
+            "moved_question_count": moved_q_count,
+            "snapshot_id": snapshot_id,
+        }
+
+    # ------------------------------------------------------------------
     # Bulk Move Questions
     # ------------------------------------------------------------------
 

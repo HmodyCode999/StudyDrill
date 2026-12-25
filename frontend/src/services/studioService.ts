@@ -53,6 +53,20 @@ export const studioService = {
     targetTopicId?: string | null
   ) => bridge.importSdtfBundle(text, targetSubjectId, targetChapterId, targetTopicId),
 
+  consumePendingExternalFile: () => bridge.consumePendingExternalFile(),
+  openExternalSdtf: (filePath?: string | null) => bridge.openExternalSdtf(filePath),
+  writeExternalSdtf: (
+    filePath: string,
+    content: string,
+    expectedMtimeMs?: number | null,
+    force = false
+  ) =>
+    expectedMtimeMs !== undefined || force
+      ? bridge.writeExternalSdtf(filePath, content, expectedMtimeMs ?? null, force)
+      : bridge.writeExternalSdtf(filePath, content),
+  saveExternalSdtfAs: (content: string, defaultFilename?: string) =>
+    bridge.saveExternalSdtfAs(content, defaultFilename),
+
   saveTextFile,
   openTextFile,
   copyToClipboard,

@@ -16,8 +16,6 @@ import {
 } from '@dnd-kit/sortable';
 import {
   ChapterEditorDialog,
-  MergeWizard,
-  SplitChapterWizard,
   SubjectEditorDialog,
 } from '@/components/catalog';
 import {
@@ -63,8 +61,6 @@ export function SubjectView({ subjectId }: SubjectViewProps) {
 
   const [subjectEditorOpen, setSubjectEditorOpen] = useState(false);
   const [editingChapter, setEditingChapter] = useState<ChapterWithStats | null>(null);
-  const [splittingChapter, setSplittingChapter] = useState<ChapterWithStats | null>(null);
-  const [mergeOpen, setMergeOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
 
@@ -298,25 +294,11 @@ export function SubjectView({ subjectId }: SubjectViewProps) {
             sessionMode: 'review',
           })
         }
-        onStartCram={() =>
-          navigate({
-            view: 'session',
-            subjectId: subject.id,
-            sessionMode: 'cram',
-          })
-        }
         onStartMock={() =>
           navigate({
             view: 'mock',
             subjectId: subject.id,
             sessionMode: 'mock',
-          })
-        }
-        onOpenMerge={() =>
-          navigate({
-            view: 'organize',
-            subjectId: subject.id,
-            organizeMode: 'merge_chapters',
           })
         }
         onImportPackage={() => void handleImportPackage()}
@@ -376,7 +358,13 @@ export function SubjectView({ subjectId }: SubjectViewProps) {
                         chapterId: ch.id,
                       })
                     }
-                    onSplit={() => setSplittingChapter(ch)}
+                    onEditInStudio={() =>
+                      navigate({
+                        view: 'organize',
+                        subjectId: subject.id,
+                        chapterId: ch.id,
+                      })
+                    }
                     onEdit={() => setEditingChapter(ch)}
                     onExport={() => void handleExportChapter(ch)}
                     onArchive={() => void handleArchiveChapter(ch)}
@@ -389,7 +377,7 @@ export function SubjectView({ subjectId }: SubjectViewProps) {
         )}
       </section>
 
-      {/* Dialogs & Wizards */}
+      {/* Dialogs */}
       <SubjectEditorDialog
         open={subjectEditorOpen}
         onOpenChange={setSubjectEditorOpen}
@@ -403,22 +391,6 @@ export function SubjectView({ subjectId }: SubjectViewProps) {
           if (!next) setEditingChapter(null);
         }}
         chapter={editingChapter}
-      />
-
-      <SplitChapterWizard
-        open={splittingChapter !== null}
-        onOpenChange={(next) => {
-          if (!next) setSplittingChapter(null);
-        }}
-        chapter={splittingChapter}
-      />
-
-      <MergeWizard
-        open={mergeOpen}
-        onOpenChange={setMergeOpen}
-        mode="chapters"
-        subjectId={subject.id}
-        chapters={chapters}
       />
     </div>
   );

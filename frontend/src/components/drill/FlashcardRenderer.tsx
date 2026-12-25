@@ -1,6 +1,7 @@
-import { BidiText, Button } from '@/components/primitives';
+import { BidiText, Button, Kbd } from '@/components/primitives';
 import type { UserQuestionResponse } from '@/engine/drill';
 import { useI18n } from '@/engine/i18n';
+import { useUIStore } from '@/stores';
 import type { FlashPayload, Question } from '@/types';
 
 export interface FlashcardRendererProps {
@@ -19,13 +20,20 @@ export function FlashcardRenderer({
   onSubmit,
 }: FlashcardRendererProps) {
   const { t } = useI18n();
+  const showKeyboardHints = useUIStore((s) => s.showKeyboardHints);
   const flashPayload = question.payload as FlashPayload;
   const bullets = flashPayload.bullets ?? [];
 
   return (
     <div className="space-y-4">
       {!revealed && !locked ? (
-        <Button variant="primary" size="lg" className="w-full" onClick={onReveal}>
+        <Button
+          variant="primary"
+          size="lg"
+          className="w-full"
+          trailingIcon={showKeyboardHints ? <Kbd>Space</Kbd> : undefined}
+          onClick={onReveal}
+        >
           {t('drill.revealFlashcard')}
         </Button>
       ) : (
@@ -55,6 +63,7 @@ export function FlashcardRenderer({
               <Button
                 variant="primary"
                 size="lg"
+                trailingIcon={showKeyboardHints ? <Kbd>1</Kbd> : undefined}
                 onClick={() => onSubmit({ kind: 'flash', selfCorrect: true })}
               >
                 {t('drill.knewIt')}
@@ -62,6 +71,7 @@ export function FlashcardRenderer({
               <Button
                 variant="danger"
                 size="lg"
+                trailingIcon={showKeyboardHints ? <Kbd>2</Kbd> : undefined}
                 onClick={() => onSubmit({ kind: 'flash', selfCorrect: false })}
               >
                 {t('drill.notSolidYet')}

@@ -82,6 +82,7 @@ class PromptBuilder:
         user_notes: str = "",
         target_question_count: int | None = None,
         question_types: list[str] | None = None,
+        question_distribution: dict[str, Any] | None = None,
         style_sample_count: int = 3,
         include_full_spec: bool = True,
         audit_limit: int | None = None,
@@ -189,7 +190,7 @@ class PromptBuilder:
             if samples:
                 rendered_samples = serialize_questions(samples, include_ids=False)
                 sections.append(
-                    "## Existing Bank Style Samples (Match Depth, Rigor, and Structure)\n\n```sdtf\n"
+                    "## Existing Bank Style Samples (Match Depth, Rigor, and Structure; Follow the Feedback Style Rule Above)\n\n```sdtf\n"
                     + rendered_samples
                     + "\n```"
                 )
@@ -199,6 +200,7 @@ class PromptBuilder:
             user_notes=user_notes,
             target_question_count=target_question_count,
             question_types=question_types,
+            question_distribution=question_distribution,
         )
         if constraints_block:
             sections.append(constraints_block)
@@ -265,7 +267,10 @@ class PromptBuilder:
             f"- Exam / Question Language: {exam_language}\n"
             f"- Explanation / Simplification Language: {explanation_language}\n"
             f"- Rules: Write all question stems, answer options, ordering steps, and accepted short answers "
-            f"in {exam_language}. {expl_detail}"
+            f"in {exam_language}. {expl_detail}\n"
+            "- Feedback Style: For **correct** options, write the explanation directly with NO leading "
+            "\"Correct\" / confirmation word (the app already highlights correct choices). Only **incorrect** "
+            "options may begin with a short \"Incorrect\" label before the reason."
         )
 
     def _build_task_header(
@@ -449,9 +454,50 @@ class PromptBuilder:
         user_notes: str,
         target_question_count: int | None,
         question_types: list[str] | None,
+        question_distribution: dict[str, Any] | None = None,
     ) -> str:
         lines: list[str] = []
-        if target_question_count is not None and int(target_question_count) > 0:
+        dist = question_distribution if isinstance(question_distribution, dict) else {}
+        dist_mode = str(dist.get("mode") or "").strip().lower()
+        raw_counts = dist.get("type_counts") if isinstance(dist.get("type_counts"), dict) else {}
+        raw_percents = dist.get("type_percents") if isinstance(dist.get("type_percents"), dict) else {}
+
+        clean_counts: list[tuple[str, int]] = []
+        for k, v in raw_counts.items():
+            try:
+                num = int(v)
+            except (TypeError, ValueError):
+                continue
+            if num > 0 and str(k).strip():
+                clean_counts.append((str(k).strip().lower(), num))
+
+        clean_percents: list[tuple[str, int]] = []
+        for k, v in raw_percents.items():
+            try:
+                pct = int(v)
+            except (TypeError, ValueError):
+                continue
+            if pct > 0 and str(k).strip():
+                clean_percents.append((str(k).strip().lower(), pct))
+
+        if mode != "audit_upgrade" and dist_mode == "per_type" and clean_counts:
+            total_from_parts = sum(n for _, n in clean_counts)
+            breakdown = ", ".join(f"{qt.upper()}: {n}" for qt, n in clean_counts)
+            lines.append(
+                f"- **Target Question Distribution (Exact Per-Type Counts — {total_from_parts} Total):** {breakdown}."
+            )
+        elif mode != "audit_upgrade" and dist_mode == "percent" and clean_percents:
+            breakdown = ", ".join(f"{qt.upper()}: {pct}%" for qt, pct in clean_percents)
+            if target_question_count is not None and int(target_question_count) > 0:
+                lines.append(
+                    f"- **Target Question Count & Percentage Mix ({int(target_question_count)} Total):** {breakdown}."
+                )
+            else:
+                lines.append(
+                    "- **Topic Structure & Coverage (Percentage Mix):** Cover all major concepts organically "
+                    f"with the following question-type ratio: {breakdown}."
+                )
+        elif target_question_count is not None and int(target_question_count) > 0:
             lines.append(f"- **Target Question Count:** {int(target_question_count)} questions.")
         elif mode != "audit_upgrade":
             lines.append(
@@ -462,7 +508,8 @@ class PromptBuilder:
                 "major angle, definition, mechanism, comparison, practical scenario, edge case, and "
                 "common trap present in the source material (zero filler or redundant rephrasing)."
             )
-        if question_types:
+
+        if question_types and not (dist_mode in {"per_type", "percent"} and (clean_counts or clean_percents)):
             clean_types = [t.strip().lower() for t in question_types if t.strip()]
             if clean_types:
                 lines.append(f"- **Requested Question Types:** {', '.join(clean_types)}.")

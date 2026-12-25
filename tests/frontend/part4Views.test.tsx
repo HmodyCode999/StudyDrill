@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SdtfSourceEditor } from '@/components/studio';
 import { bridgeClient } from '@/engine/platform/bridgeClient';
@@ -481,7 +481,7 @@ describe('Part 4 Views & Bidirectional SDTF Studio', () => {
     });
   });
 
-  it('SubjectView opens Split Chapter Wizard for large chapter and exports package natively', async () => {
+  it('SubjectView exports package natively, omits Subject-level cram & split, and opens Organize Studio from chapter menu', async () => {
     const mockBridge = createPart4Bridge();
     bridgeClient.setTransport(mockBridge);
     hydrateMockStore();
@@ -491,6 +491,11 @@ describe('Part 4 Views & Bidirectional SDTF Studio', () => {
     expect(await screen.findByText('أمن المعلومات')).toBeInTheDocument();
     expect(screen.getByText(/العدّ التنازلي للامتحان/)).toBeInTheDocument();
 
+    // Subject header keeps Comprehensive Review & Mock Exam, omitting redundant Pre-Exam Cram
+    expect(screen.queryByRole('button', { name: 'مراجعة ليلة الامتحان' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'الامتحان التجريبي' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'تقسيم' })).not.toBeInTheDocument();
+
     // Trigger native export of the subject via progressive-disclosure tools menu
     fireEvent.click(screen.getByRole('button', { name: 'أدوات المادة' }));
     fireEvent.click(await screen.findByRole('button', { name: /تصدير المادة/ }));
@@ -499,22 +504,20 @@ describe('Part 4 Views & Bidirectional SDTF Studio', () => {
       expect(mockBridge.save_text_dialog).toHaveBeenCalled();
     });
 
-    // Launch Split Chapter dialog from quiet split button on large chapter card
-    fireEvent.click(screen.getByRole('button', { name: 'تقسيم' }));
-    expect(await screen.findByText(/تقسيم الفصل:/)).toBeInTheDocument();
+    // Chapter card 3-dots menu removes duplicate Pin and Split Chapter, offering Edit in Studio instead
+    fireEvent.click(screen.getByRole('button', { name: /خيارات فصل الفصل الأول/ }));
+    const editStudioBtn = await screen.findByRole('button', { name: 'تحرير في الاستوديو' });
+    const chapterMenu = editStudioBtn.parentElement!;
+    expect(within(chapterMenu).queryByRole('button', { name: 'تقسيم الفصل' })).not.toBeInTheDocument();
+    expect(
+      within(chapterMenu).queryByRole('button', { name: 'تثبيت في الشريط الجانبي' })
+    ).not.toBeInTheDocument();
 
-    const topicCheckbox = await screen.findByLabelText(/ثالوث CIA/);
-    fireEvent.click(topicCheckbox);
-
-    fireEvent.click(screen.getByRole('button', { name: /تنفيذ التقسيم/ }));
-    await waitFor(() => {
-      expect(mockBridge.split_chapter).toHaveBeenCalledWith(
-        'ch1',
-        expect.objectContaining({
-          topic_ids: ['ch1:cia'],
-          create_snapshot: true,
-        })
-      );
+    fireEvent.click(editStudioBtn);
+    expect(useUIStore.getState().route).toMatchObject({
+      view: 'organize',
+      subjectId: 'infosec',
+      chapterId: 'ch1',
     });
   });
 
@@ -536,9 +539,12 @@ describe('Part 4 Views & Bidirectional SDTF Studio', () => {
       },
     });
 
-    // Live linter catches orphan option feedback `e:` immediately with line number
-    expect(await screen.findByText('ORPHAN_OPTION_FEEDBACK')).toBeInTheDocument();
+    // Live linter catches orphan option feedback `e:`, keeps Problems drawer collapsed until user clicks it
+    expect(screen.queryByTestId('sdtf-diagnostics-panel')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /حفظ المحتوى/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /1 أخطاء/ }));
+    expect(await screen.findByText('ORPHAN_OPTION_FEEDBACK')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'نسخ الأخطاء' })).toBeInTheDocument();
 
     // AI.md smart prompt bridge
     fireEvent.click(screen.getByRole('button', { name: 'نسخ برومبت AI' }));
@@ -560,12 +566,18 @@ describe('Part 4 Views & Bidirectional SDTF Studio', () => {
 
     render(<SdtfSourceEditor chapter={SAMPLE_CHAPTER_DETAIL} />);
 
+    // SdtfSourceEditor opens in Visual Direct Edit mode by default; toggle to Split Editor to edit raw SDTF
+    const splitToggle = await screen.findByRole('button', { name: 'تقسيم المحرر' });
+    fireEvent.click(splitToggle);
+
     const editor = await screen.findByLabelText(/النص الخام/);
     await waitFor(() => {
       expect((editor as HTMLTextAreaElement).value).toContain('[@id: q-cia-1]');
     });
+    // Hidden while clean / auto-save mode is active
+    expect(screen.queryByRole('button', { name: /فحص وحفظ التعديلات/ })).not.toBeInTheDocument();
 
-    // Edit answer key from *A to *B
+    // Edit answer key from *A to *B -> manual Review & Save button appears immediately
     const modified = (editor as HTMLTextAreaElement).value
       .replace('*A: Confidentiality', 'A: Confidentiality')
       .replace('B: Integrity', '*B: Integrity');
@@ -587,6 +599,54 @@ describe('Part 4 Views & Bidirectional SDTF Studio', () => {
         false,
         false,
         ['q-cia-1']
+      );
+    });
+  });
+
+  it('SdtfSourceEditor never silently appends full chapter replacements and enables Replace toggle in Confirm Sync', async () => {
+    const mockBridge = createPart4Bridge();
+    bridgeClient.setTransport(mockBridge);
+    hydrateMockStore();
+
+    render(<SdtfSourceEditor chapter={SAMPLE_CHAPTER_DETAIL} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'تقسيم المحرر' }));
+
+    const editor = await screen.findByLabelText(/النص الخام/);
+    await waitFor(() => {
+      expect((editor as HTMLTextAreaElement).value).toContain('[@id: q-cia-1]');
+    });
+
+    // Replace the entire chapter text with a brand-new question (omitting [@id: q-cia-1])
+    const replacement = [
+      '### Topic: Binary Basics | binary-basics',
+      '',
+      'How many bits are in a byte?',
+      '*A: 8',
+      'B: 4',
+    ].join('\n');
+    fireEvent.change(editor, { target: { value: replacement } });
+
+    // Review & Save stays enabled (auto-save must NOT silently append and lock the button)
+    const saveBtn = screen.getByRole('button', { name: /فحص وحفظ التعديلات/ });
+    expect(saveBtn).toBeEnabled();
+    expect(mockBridge.apply_sdtf_sync).not.toHaveBeenCalled();
+
+    // Clicking Review & Save defaults to deleteMissing = true for full replacement and exposes the Replace checkbox
+    fireEvent.click(saveBtn);
+    await waitFor(() => {
+      expect(mockBridge.preview_sdtf_sync).toHaveBeenCalledWith(replacement, 'ch1', null, true);
+    });
+    expect(await screen.findByText(/استبدال المحتوى/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'تأكيد وحفظ' }));
+    await waitFor(() => {
+      expect(mockBridge.apply_sdtf_sync).toHaveBeenCalledWith(
+        replacement,
+        'ch1',
+        null,
+        true,
+        false,
+        []
       );
     });
   });

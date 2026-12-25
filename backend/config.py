@@ -1,4 +1,4 @@
-"""Runtime configuration and directory path resolution for StudyDrill v3.0."""
+"""Runtime configuration and directory path resolution for StudyDrill v3.1."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 APP_NAME = "StudyDrill"
-APP_VERSION = "3.0.0"
+APP_VERSION = "3.1.0"
 DEFAULT_MUTEX_NAME = "Local\\StudyDrill_SingleInstance_v3"
 
 

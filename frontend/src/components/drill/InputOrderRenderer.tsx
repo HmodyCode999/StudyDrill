@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { Badge, BidiText, Button, IconUndo } from '@/components/primitives';
+import { Badge, BidiText, Button, IconUndo, Kbd } from '@/components/primitives';
 import { shuffleArray, type UserQuestionResponse } from '@/engine/drill';
 import { useI18n } from '@/engine/i18n';
 import { cn } from '@/engine/theme';
+import { useUIStore } from '@/stores';
 import type { OrderPayload, Question } from '@/types';
 
 function deterministicOrderShuffle(length: number, seedKey: string): number[] {
@@ -37,6 +38,9 @@ export interface InputOrderRendererProps {
   orderDraft: number[];
   onOrderDraftChange: (next: number[]) => void;
   onSubmit: (response: UserQuestionResponse) => void;
+  shuffleSalt?: string;
+  /** Optional pre-shuffled pool indices shared with QuestionInteractiveBody keyboard shortcuts. */
+  orderPoolIndices?: number[];
 }
 
 export function InputOrderRenderer({
@@ -50,8 +54,11 @@ export function InputOrderRenderer({
   orderDraft,
   onOrderDraftChange,
   onSubmit,
+  shuffleSalt = '',
+  orderPoolIndices: externalOrderPoolIndices,
 }: InputOrderRendererProps) {
   const { t } = useI18n();
+  const showKeyboardHints = useUIStore((s) => s.showKeyboardHints);
   const shortInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -63,8 +70,11 @@ export function InputOrderRenderer({
   const orderPoolIndices = useMemo(() => {
     if (question.qtype !== 'order') return [];
     const items = (question.payload as OrderPayload).items ?? [];
-    return deterministicOrderShuffle(items.length, question.id);
-  }, [question.id, question.qtype, question.payload]);
+    if (externalOrderPoolIndices && externalOrderPoolIndices.length === items.length) {
+      return externalOrderPoolIndices;
+    }
+    return deterministicOrderShuffle(items.length, `${shuffleSalt}:${question.id}`);
+  }, [question.id, question.qtype, question.payload, shuffleSalt, externalOrderPoolIndices]);
 
   if (question.qtype === 'short') {
     const handleFormSubmit = (event: React.FormEvent) => {
@@ -204,7 +214,7 @@ export function InputOrderRenderer({
       {/* Available step chips */}
       {!(locked && mode === 'drill') ? (
         <div className="flex flex-wrap gap-2">
-          {orderPoolIndices.map((origIdx) => {
+          {orderPoolIndices.map((origIdx, displayIdx) => {
             const used = placedSet.has(origIdx);
             return (
               <button
@@ -214,12 +224,15 @@ export function InputOrderRenderer({
                 onClick={() => handlePickStep(origIdx)}
                 dir="auto"
                 className={cn(
-                  'rounded-[10px] border px-3.5 py-2.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-accent',
+                  'inline-flex items-center gap-2 rounded-[10px] border px-3.5 py-2.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-accent',
                   used
                     ? 'cursor-not-allowed border-hairline bg-surface-subtle text-ink-muted line-through'
                     : 'cursor-pointer border-control bg-surface-card text-ink hover:border-accent hover:bg-surface-subtle'
                 )}
               >
+                {!used && showKeyboardHints ? (
+                  <Kbd className="hidden sm:inline-flex">{displayIdx + 1}</Kbd>
+                ) : null}
                 <BidiText>{items[origIdx] ?? ''}</BidiText>
               </button>
             );

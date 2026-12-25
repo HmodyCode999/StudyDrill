@@ -11,6 +11,7 @@ import { useI18n } from '@/engine/i18n';
 import { useCatalogStore, useUIStore } from '@/stores';
 import { TrashArchiveView } from '@/views/archive';
 import { ChapterView } from '@/views/chapter';
+import { ExternalFileView } from '@/views/external';
 import { HelpView } from '@/views/help';
 import { LibraryView } from '@/views/library';
 import { MockExamView } from '@/views/mock';
@@ -129,6 +130,8 @@ export function WorkstationStage({ onRetry }: WorkstationStageProps = {}) {
         return <ChapterView chapterId={route.chapterId} initialTopicId={route.topicId} />;
       case 'studio':
         return <ContentStudioView />;
+      case 'external_file':
+        return <ExternalFileView />;
       case 'organize':
         return <OrganizeView />;
       case 'trash_archive':

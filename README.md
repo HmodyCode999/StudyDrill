@@ -11,7 +11,7 @@
 
   <p>
     <a href="https://github.com/HmodyCode999/StudyDrill/releases">
-      <img src="https://img.shields.io/badge/version-v3.0.0-10B981?style=flat-square" alt="Version v3.0.0" />
+      <img src="https://img.shields.io/badge/version-v3.1.0-10B981?style=flat-square" alt="Version v3.1.0" />
     </a>
     <a href="./LICENSE">
       <img src="https://img.shields.io/badge/license-MIT-047857?style=flat-square" alt="MIT License" />
@@ -71,14 +71,13 @@
   - **Ordering (`Order`)** — step-sequence assembly (auto-shuffled during practice).
   - **Flashcards (`Flash`)** — structured multi-bullet recall cards with self-grading.
 - **Smart Queue Modes:** **Smart Drill** (prioritizes Weak &rarr; Learning &rarr; New &rarr; Mastered), **Weak Only**, and **Pre-Exam Cram**, with automatic missed-question reinjection and auto-save after every answer.
-- **Tactile Feedback & Audio:** 3-tier escalating streak flame (`5`, `10`, `15+`) with procedural Web Audio API fire-ignition synthesis (whoosh + hearth roar + ember crackles), streak-break shatter cue, and attention-guiding per-option explanation highlights.
-- **Full Keyboard Workflow:** `1–4` (select), `T/F` (True/False), `U` (Not Sure), `H` (Hint), `B` (Star), `G` (Flag), `E` (Edit inline), `Enter` (Next), `?` (Shortcuts popover), `Ctrl+K` (Global Command Palette).
+- **Tactile Feedback & Audio:** 5-stage escalating streak flame (`5`, `10`, `15`, `20+`) with filled-vector counter-rotating motion, procedural Web Audio API fire-ignition synthesis (whoosh + hearth roar + ember crackles), streak-break shatter cue, and attention-guiding per-option explanation highlights.
+- **Full Keyboard Workflow (Arabic & English Layouts):** `1–4` (select option, including `1`/`2` for True/False and Flashcards), `U` (Not Sure), `H` (Hint), `B` (Star), `G` (Flag), `Enter` / `Space` (Next / Reveal), `←` / `→` (Mock Exam navigation, RTL-aware), `Ctrl+S` (Save in editors), `Ctrl+K` (Global Command Palette).
 
-### 3. Chapter Study Guides, Topic Primers, Question Bank & Radar
-- **Study Guide Tab:** Paste multi-part Markdown lecture explanations from ChatGPT or Gemini (`Part 1`, `Part 2`, ...); StudyDrill cleans external image artifacts, renders headings, callouts, tables, copyable code/JSON blocks, and embedded self-checks, and stores them inside SQLite.
-- **Topic Primers:** Focused reading modal per topic showing `Summary`, `Point` definitions, and `Compare` side-by-side distinctions with a direct button to drill that topic.
-- **Question Bank Explorer:** Search and filter questions across a chapter or whole subject by mastery state, type, Starred, or Flagged; expand options/feedback, edit inline, or bulk-reset progress.
-- **Glossary & Confused Terms Radar:** Searchable chapter vocabulary plus an automated radar ranking look-alike term pairs you mix up most often.
+### 3. Chapter Study Guides, Topic Primers & Question Bank (3-Tab Chapter View)
+- **Drill Tab:** Adaptive Smart Drill (streak-decay weighting so aced questions surface far less often in subset drills), Pre-Exam Cram (shuffled chapter-wide drill), Weak Only, and Topic Primers (`Summary`, `Point`, `Compare`).
+- **Study Guide & Terms Tab:** Switches cleanly between multi-part Markdown lecture Study Guides (`Part 1`, `Part 2`, ...) and the Chapter Glossary.
+- **Question Bank Tab:** Compact mastery & question-type summary strip, red Flag review alert badge and top reminder banner, Starred questions pinned to the top with a subtle gold highlight, and floating bottom bulk actions.
 
 ### 4. Mock Exam Simulator (`MockExamView`)
 - **Weighted Multi-Chapter Builder:** Select any combination of chapters, pick question count (`10`, `20`, `30`, `50`, or `All`) and timer (`15m`, `30m`, `45m`, `60m`, or `Untimed`). When 2+ chapters are selected, **Chapter Share (`%`)** sliders normalize question allocation across chapters.
@@ -86,7 +85,7 @@
 - **Post-Exam Analytics & Review:** Overall score, per-topic performance bars, full question review cards highlighting all options, on-demand `?` popovers explaining why wrong options fail, standalone correct explanation, and one-click **Drill Exam Mistakes**.
 
 ### 5. Content Organization, Archive/Trash & Data Safety
-- **Organize Content (`OrganizeView`):** File-tree quick browser/editor plus **Split Chapter**, **Merge Chapters**, and **Merge Topics** wizards—each creating an automatic safety snapshot beforehand and preserving 100% of question progress.
+- **Organize Content / Main Studio (`OrganizeView`):** Multi-expand file-tree studio with drag-and-drop chapter moving across subjects (automatic safety snapshot + 100% progress preserved), global Flagged Review Alerts, inline Visual/Split SDTF editing, compact AI Audit dropdown, and progress-preserving Smart Sync.
 - **Archive & Trash:** Non-destructive archiving and recoverable trash with pre-purge safety snapshots.
 - **Backups & Snapshots:** Export/import your entire SQLite database as a single portable `.sdbackup` file to transfer between PCs, or restore any automatic/manual snapshot in one click.
 
@@ -103,30 +102,32 @@ StudyDrill/
 ├── requirements.txt                    # Runtime Python dependencies (pywebview, pythonnet)
 ├── package.json                        # Root workspace convenience scripts (dev, build, test, lint, release:build)
 ├── LICENSE                             # MIT License (Copyright 2026 Hmody Code)
-├── CHANGELOG.md                        # Versioned release notes (v3.0.0)
+├── CHANGELOG.md                        # Versioned release notes (v3.1.0)
 ├── CONTRIBUTING.md                     # Contributor guidelines, architectural rules, and verification checklist
 │
 ├── backend/                            # Python 3.12+ local desktop engine
 │   ├── config.py                       # AppConfig, frozen/dev resource_root resolution, %LOCALAPPDATA% & --portable paths
 │   ├── bridge_api.py                   # Complete PyWebView JS <-> Python RPC surface (80+ typed methods)
-│   ├── window_manager.py               # Win32 HWND lifecycle, multi-monitor geometry persistence, DWM dark chrome, icons
-│   ├── single_instance.py              # Win32 Named Mutex + loopback IPC foreground wake-up for single-instance lock
+│   ├── file_association.py             # Windows HKCU .sdtf file association, custom icon, relocation sync & read-only .txt/.md Open-With
+│   ├── window_manager.py               # Win32 HWND lifecycle, multi-monitor geometry persistence, close guards, DWM dark chrome, icons
+│   ├── single_instance.py              # Win32 Named Mutex + loopback IPC foreground wake-up & external file handoff
 │   ├── logging_setup.py                # Rotating file + optional console logger
 │   ├── db/
 │   │   ├── connection.py               # Thread-safe SQLite WAL manager (RLock, BEGIN IMMEDIATE, shutdown wal_checkpoint)
 │   │   ├── migrator.py                 # Idempotent SQL schema migration runner with SHA-256 checksums
 │   │   ├── seeder.py                   # Content/answer SHA-256 hashing & optional JSON bundle importer
 │   │   └── migrations/
-│   │       └── 001_initial_v3.sql      # Complete relational SQLite schema + 13 hot-path covering indexes
+│   │       ├── 001_initial_v3.sql      # Complete relational SQLite schema + 13 hot-path covering indexes
+│   │       └── 002_study_activity.sql  # Append-only study_activity_log for deletion-proof streaks & 24h+ retention
 │   ├── parser/
-│   │   ├── sdtf_parser.py              # Canonical SDTF v1 parser, AST builder, and structural/pedagogical linter
+│   │   ├── sdtf_parser.py              # Canonical SDTF v1 parser, AST builder, and IDE-grade diagnostic linter
 │   │   └── sdtf_serializer.py          # Bidirectional SDTF v1 serializer with [@id: ...] fingerprints & Smart Sync
 │   ├── prompts/
 │   │   └── sdtf_guide.md               # Internal pure-English SDTF v1 specification & audit rules for PromptBuilder
 │   ├── repositories/                   # Pure data-access layer (catalog, questions, progress, glossary, mock, backup)
 │   └── services/
 │       ├── prompt_builder.py           # Context-aware AI prompt generator (4 modes, language directives, source gate)
-│       └── structure_ops.py            # Transactional Split Chapter, Merge Chapters, and Merge Topics services
+│       └── structure_ops.py            # Transactional move_chapter (drag-and-drop) & safe structural ops with snapshots
 │
 ├── frontend/                           # React 19 + TypeScript + Tailwind CSS v4 + Zustand UI
 │   ├── package.json                    # Frontend dependencies & Vite/Vitest/tsc scripts
@@ -135,7 +136,7 @@ StudyDrill/
 │   └── src/
 │       ├── App.tsx                     # Root application shell & route dispatcher
 │       ├── components/
-│       │   ├── brand/                  # StudyDrillEmblem (animated 3-layer emerald flame), StudyDrillFlame, loaders
+│       │   ├── brand/                  # StudyDrillEmblem (classic & dragon-crest), 5-stage StudyDrillFlame, heraldic vectors (flag, banner, castle, dragon), loaders
 │       │   ├── catalog/                # Subject/Chapter/Question editor dialogs, Split & Merge wizards
 │       │   ├── chapter/                # StudyGuideRenderer, ChapterStudyGuideTab, QuestionBankList, Glossary, Stats
 │       │   ├── drill/                  # QuestionInteractiveBody, ChoiceRenderer, InputOrderRenderer, FlashcardRenderer
@@ -291,7 +292,7 @@ python scripts/build_release.py --engine nuitka
 
 ### Release Output Artifacts
 - `release/StudyDrill/StudyDrill.exe` — Ready-to-run standalone Windows executable (zero console flash, embedded multi-DPI icon, Windows version metadata, user data written to `%LOCALAPPDATA%\StudyDrill`).
-- `release/StudyDrill-v3.0.0-win64.zip` — Portable archive ready for GitHub Releases.
+- `release/StudyDrill-v3.1.0-win64.zip` — Portable archive ready for GitHub Releases.
 - `release/SHA256SUMS.txt` — SHA-256 verification checksum.
 
 For full packaging flags, Nuitka vs. PyInstaller trade-offs, WebView2 runtime handling, and the release checklist, see **[docs/BUILD_AND_RELEASE.md](./docs/BUILD_AND_RELEASE.md)**.

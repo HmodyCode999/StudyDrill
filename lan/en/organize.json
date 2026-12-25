@@ -56,6 +56,9 @@
     "operationError": "Could not complete operation",
     "targetBadge": "Target",
     "selectedBadge": "Selected",
-    "willMoveBadge": "Will Move"
+    "willMoveBadge": "Will Move",
+    "flaggedAlertsAria": "Flagged questions for review",
+    "flaggedAlertsTitle": "Flagged for Review ({count})",
+    "flaggedAlertsEmpty": "No questions flagged for review right now."
   }
 }

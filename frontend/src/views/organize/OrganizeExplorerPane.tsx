@@ -1,4 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  DndContext,
+  DragOverlay,
+  PointerSensor,
+  useDraggable,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragStartEvent,
+} from '@dnd-kit/core';
 import { ChapterEditorDialog, SubjectEditorDialog } from '@/components/catalog';
 import {
   ChapterGlossaryTab,
@@ -14,36 +25,55 @@ import {
   IconArrowRight,
   IconBook,
   IconCaretDown,
+  IconCheck,
   IconCheckCircle,
+  IconCopy,
+  IconDragHandle,
   IconEdit,
   IconErrorCircle,
   IconFileCode,
+  IconFlag,
   IconFolder,
   IconPlus,
   IconSearch,
+  PopoverClose,
+  PopoverContent,
+  PopoverRoot,
+  PopoverTrigger,
   SubjectGlyph,
   Tabs,
 } from '@/components/primitives';
 import { SdtfSourceEditor } from '@/components/studio';
-import { formatSdtfDiagnostic, useI18n } from '@/engine/i18n';
+import { formatErrorWithI18n, formatSdtfDiagnostic, useI18n } from '@/engine/i18n';
 import { extractStudyGuides } from '@/engine/studyGuide';
 import { cn } from '@/engine/theme';
+import { catalogService, studioService } from '@/services';
 import { useCatalogStore, useUIStore } from '@/stores';
-import type { ChapterDetail, SdtfDiagnostic, Subject } from '@/types';
+import type {
+  ChapterDetail,
+  ChapterWithStats,
+  Question,
+  SdtfDiagnostic,
+  Subject,
+  TopicWithDetails,
+} from '@/types';
 
 type ExplorerEditorTab = 'sdtf_source' | 'bank' | 'study_guide' | 'glossary';
 
 export interface OrganizeExplorerPaneProps {
   initialSubjectId?: string;
   initialChapterId?: string;
+  initialTopicId?: string | null;
 }
 
 export function OrganizeExplorerPane({
   initialSubjectId = '',
   initialChapterId = '',
+  initialTopicId = null,
 }: OrganizeExplorerPaneProps) {
   const { t } = useI18n();
   const navigate = useUIStore((s) => s.navigate);
+  const pushToast = useUIStore((s) => s.pushToast);
 
   const subjects = useCatalogStore((s) => s.subjects);
   const chaptersBySubject = useCatalogStore((s) => s.chaptersBySubject);
@@ -51,11 +81,37 @@ export function OrganizeExplorerPane({
   const loadChapterDetail = useCatalogStore((s) => s.loadChapterDetail);
   const refreshCatalog = useCatalogStore((s) => s.refreshCatalog);
 
+  const [draggingChapter, setDraggingChapter] = useState<ChapterWithStats | null>(null);
+  const dndSensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } })
+  );
+
   const [treeQuery, setTreeQuery] = useState('');
-  const [expandedSubjects, setExpandedSubjects] = useState<Record<string, boolean>>({});
+  const [expandedSubjects, setExpandedSubjects] = useState<Record<string, boolean>>(() =>
+    initialSubjectId ? { [initialSubjectId]: true } : {}
+  );
   const [expandedChapters, setExpandedChapters] = useState<Record<string, boolean>>(() =>
     initialChapterId ? { [initialChapterId]: true } : {}
   );
+  const [topicsByChapter, setTopicsByChapter] = useState<Record<string, TopicWithDetails[]>>({});
+
+  const ensureChapterTopicsLoaded = useCallback((chId: string) => {
+    setTopicsByChapter((prev) => {
+      if (prev[chId]) return prev;
+      void catalogService
+        .listTopics(chId, 'active', true)
+        .then((list) => {
+          setTopicsByChapter((curr) => ({
+            ...curr,
+            [chId]: Array.isArray(list) ? list : [],
+          }));
+        })
+        .catch(() => {
+          // Best-effort topic expansion
+        });
+      return prev;
+    });
+  }, []);
 
   const firstSub = initialSubjectId || subjects[0]?.id || '';
   const firstCh =
@@ -63,9 +119,25 @@ export function OrganizeExplorerPane({
 
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>(firstSub);
   const [selectedChapterId, setSelectedChapterId] = useState<string>(firstCh);
-  const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
+  const [selectedTopicId, setSelectedTopicId] = useState<string | null>(initialTopicId);
   const [editorTab, setEditorTab] = useState<ExplorerEditorTab>('sdtf_source');
   const [loadingChapter, setLoadingChapter] = useState(false);
+  const [flaggedQuestions, setFlaggedQuestions] = useState<Question[]>([]);
+
+  const loadFlaggedAlerts = useCallback(() => {
+    void catalogService
+      .listQuestions({ status: 'active', include_progress: false })
+      .then((list) => {
+        setFlaggedQuestions(list.filter((q) => q.is_flagged));
+      })
+      .catch(() => {
+        setFlaggedQuestions([]);
+      });
+  }, []);
+
+  useEffect(() => {
+    loadFlaggedAlerts();
+  }, [loadFlaggedAlerts, subjects]);
 
   const [syntaxErrors, setSyntaxErrors] = useState<SdtfDiagnostic[]>([]);
   const jumpToLineRef = useRef<(line: number) => void>(() => undefined);
@@ -82,11 +154,36 @@ export function OrganizeExplorerPane({
   const [editingChapter, setEditingChapter] = useState<ChapterDetail | null>(null);
 
   // Clear docked syntax errors when leaving the SDTF source editor tab or switching chapters
+  const [treeErrorsOpen, setTreeErrorsOpen] = useState(false);
+  const [copiedTreeErrors, setCopiedTreeErrors] = useState(false);
+
   useEffect(() => {
     if (editorTab !== 'sdtf_source' || !selectedChapterId) {
       setSyntaxErrors([]);
+      setTreeErrorsOpen(false);
     }
   }, [editorTab, selectedChapterId]);
+
+  const handleCopyTreeErrors = async () => {
+    if (syntaxErrors.length === 0) return;
+    const formatted = syntaxErrors
+      .map((err) => {
+        const pos =
+          err.column !== undefined
+            ? `Ln ${err.line}, Col ${err.column}`
+            : `Ln ${err.line}`;
+        const token = err.offendingText ? ` | Token: "${err.offendingText}"` : '';
+        return `[${err.code}] (${pos}): ${formatSdtfDiagnostic(err, t)}${token}`;
+      })
+      .join('\n');
+    try {
+      await studioService.copyToClipboard(formatted);
+      setCopiedTreeErrors(true);
+      window.setTimeout(() => setCopiedTreeErrors(false), 1800);
+    } catch {
+      // Non-blocking clipboard fallback
+    }
+  };
 
   // Load chapter detail whenever a chapter is selected
   useEffect(() => {
@@ -140,6 +237,16 @@ export function OrganizeExplorerPane({
       .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
   }, [subjects, chaptersBySubject, normalizedQuery]);
 
+  // Keep topicsByChapter synced whenever activeChapterDetail refreshes
+  useEffect(() => {
+    if (loadedChapter) {
+      setTopicsByChapter((prev) => ({
+        ...prev,
+        [loadedChapter.id]: loadedChapter.topics,
+      }));
+    }
+  }, [loadedChapter]);
+
   const handleSelectSubjectNode = (subId: string) => {
     setSelectedSubjectId(subId);
     setSelectedChapterId('');
@@ -161,20 +268,126 @@ export function OrganizeExplorerPane({
     setEditorTab('sdtf_source');
   };
 
+  const handleTreeDragStart = (event: DragStartEvent) => {
+    const ch = event.active.data.current?.chapter as ChapterWithStats | undefined;
+    setDraggingChapter(ch ?? null);
+  };
+
+  const handleTreeDragEnd = async (event: DragEndEvent) => {
+    setDraggingChapter(null);
+    const { active, over } = event;
+    if (!over) return;
+    const chapter = active.data.current?.chapter as ChapterWithStats | undefined;
+    const sourceSubjectId = active.data.current?.sourceSubjectId as string | undefined;
+    const targetSubject = over.data.current?.subject as Subject | undefined;
+    if (!chapter || !targetSubject || sourceSubjectId === targetSubject.id) return;
+    try {
+      const res = await catalogService.moveChapter(chapter.id, targetSubject.id, true);
+      if (res.moved) {
+        setExpandedSubjects((prev) => ({ ...prev, [targetSubject.id]: true }));
+        await refreshCatalog();
+        if (selectedChapterId === chapter.id) {
+          setSelectedSubjectId(targetSubject.id);
+          await loadChapterDetail(chapter.id);
+        }
+        pushToast({
+          tone: 'success',
+          title: t('studio.view.chapterMovedTitle'),
+          description: t('studio.view.chapterMovedDesc', {
+            chapter: chapter.name,
+            subject: targetSubject.name,
+          }),
+        });
+      }
+    } catch (err) {
+      pushToast({
+        tone: 'danger',
+        title: t('studio.view.chapterMoveError'),
+        description: formatErrorWithI18n(err, t),
+      });
+    }
+  };
+
   const studyGuideCount = loadedChapter ? extractStudyGuides(loadedChapter.meta).length : 0;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
-      {/* Start Docked Column: Full-Height File Tree */}
-      <aside className="flex max-h-56 shrink-0 flex-col border-b border-hairline bg-surface-subtle/35 lg:max-h-none lg:w-[258px] lg:border-e lg:border-b-0">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
+      {/* Start Docked Column: Full-Height File Tree (side-by-side on >= 768px half-screen & desktop) */}
+      <aside className="flex max-h-60 shrink-0 flex-col border-b border-hairline bg-surface-subtle/35 md:max-h-none md:w-[228px] md:border-e md:border-b-0 lg:w-[258px]">
         <div className="shrink-0 space-y-2 border-b border-hairline px-3 py-2.5">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-xs font-bold uppercase tracking-wide text-ink-muted">
               {t('organize.explorer.treeTitle')}
             </h2>
-            <Badge tone="neutral" className="tabular-nums">
-              {subjects.length}
-            </Badge>
+            <div className="flex items-center gap-1.5">
+              <PopoverRoot>
+                <PopoverTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label={t('organize.flaggedAlertsAria')}
+                    title={t('organize.flaggedAlertsAria')}
+                    className={cn(
+                      'relative inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border px-2 text-[11px] font-semibold transition-colors',
+                      flaggedQuestions.length > 0
+                        ? 'border-danger/45 bg-danger/12 text-danger hover:bg-danger/18'
+                        : 'border-hairline bg-surface-card text-ink-muted hover:text-ink'
+                    )}
+                  >
+                    <IconFlag size={12} filled={flaggedQuestions.length > 0} />
+                    {flaggedQuestions.length > 0 ? (
+                      <span className="tabular-nums">{flaggedQuestions.length}</span>
+                    ) : null}
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent align="start" className="w-80 space-y-2 p-3 text-start">
+                  <div className="flex items-center justify-between border-b border-hairline pb-2 text-xs font-bold text-ink">
+                    <span>
+                      {t('organize.flaggedAlertsTitle', { count: flaggedQuestions.length })}
+                    </span>
+                  </div>
+                  {flaggedQuestions.length === 0 ? (
+                    <p className="py-3 text-center text-xs text-ink-muted">
+                      {t('organize.flaggedAlertsEmpty')}
+                    </p>
+                  ) : (
+                    <div className="max-h-64 space-y-1.5 overflow-y-auto pe-1">
+                      {flaggedQuestions.map((q) => {
+                        const sub = subjects.find((s) => s.id === q.subject_id);
+                        const ch = (chaptersBySubject[q.subject_id] ?? []).find(
+                          (c) => c.id === q.chapter_id
+                        );
+                        return (
+                          <PopoverClose key={q.id} asChild>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setExpandedSubjects((prev) => ({
+                                  ...prev,
+                                  [q.subject_id]: true,
+                                }));
+                                handleSelectChapterNode(q.subject_id, q.chapter_id, 'bank');
+                              }}
+                              className="flex w-full cursor-pointer flex-col gap-0.5 rounded-[9px] border border-danger/25 bg-surface-subtle/80 p-2 text-start transition-colors hover:border-danger/60 hover:bg-danger/8"
+                            >
+                              <span className="line-clamp-2 text-xs font-medium text-ink">
+                                <BidiText>{q.prompt}</BidiText>
+                              </span>
+                              <span className="truncate text-[10px] text-ink-muted">
+                                {[sub?.name, ch?.name].filter(Boolean).join(' · ')}
+                              </span>
+                            </button>
+                          </PopoverClose>
+                        );
+                      })}
+                    </div>
+                  )}
+                </PopoverContent>
+              </PopoverRoot>
+
+              <Badge tone="neutral" className="tabular-nums">
+                {subjects.length}
+              </Badge>
+            </div>
           </div>
 
           <div className="relative">
@@ -194,6 +407,11 @@ export function OrganizeExplorerPane({
         </div>
 
         <div className="sd-scroll-quiet min-h-0 flex-1 space-y-1 overflow-y-auto p-2.5">
+          <DndContext
+            sensors={dndSensors}
+            onDragStart={handleTreeDragStart}
+            onDragEnd={(event) => void handleTreeDragEnd(event)}
+          >
             {filteredTree.length === 0 ? (
               <p className="py-6 text-center text-xs text-ink-muted">
                 {t('organize.explorer.noMatches')}
@@ -204,7 +422,7 @@ export function OrganizeExplorerPane({
                 const isSubSelected = selectedSubjectId === subject.id && !selectedChapterId;
 
                 return (
-                  <div key={subject.id} className="space-y-0.5">
+                  <ExplorerDroppableSubject key={subject.id} subject={subject}>
                     <div
                       className={cn(
                         'flex items-center gap-1 rounded-[9px] pe-1 transition-colors',
@@ -261,73 +479,43 @@ export function OrganizeExplorerPane({
                           const isChSelected = selectedChapterId === ch.id;
                           const chExpanded = Boolean(expandedChapters[ch.id]);
                           const chTopics =
-                            loadedChapter?.id === ch.id ? loadedChapter.topics : [];
+                            loadedChapter?.id === ch.id
+                              ? loadedChapter.topics
+                              : topicsByChapter[ch.id] ?? [];
 
                           return (
-                            <li key={ch.id} className="space-y-0.5">
-                              <div
-                                className={cn(
-                                  'flex items-center gap-1 rounded-[8px] pe-1 transition-colors',
-                                  isChSelected && !selectedTopicId
-                                    ? 'bg-accent/14 font-semibold text-ink'
-                                    : 'text-ink-secondary hover:bg-surface-subtle hover:text-ink'
-                                )}
-                              >
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (!isChSelected) {
-                                      handleSelectChapterNode(subject.id, ch.id);
-                                    } else {
-                                      setExpandedChapters((prev) => ({
-                                        ...prev,
-                                        [ch.id]: !chExpanded,
-                                      }));
-                                    }
-                                  }}
-                                  aria-expanded={chExpanded}
-                                  className="flex h-7 w-5 shrink-0 cursor-pointer items-center justify-center rounded-[6px] text-ink-muted hover:text-ink"
-                                >
-                                  <IconCaretDown
-                                    size={11}
-                                    className={cn(
-                                      'transition-transform duration-150',
-                                      !chExpanded && 'rotate-90 rtl:-rotate-90'
-                                    )}
-                                  />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleSelectChapterNode(subject.id, ch.id)}
-                                  className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-1.5 py-1.5 text-start text-xs"
-                                >
-                                  <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                                    <IconFolder
-                                      size={13}
-                                      className={isChSelected ? 'text-accent' : 'text-ink-muted'}
-                                    />
-                                    <BidiText as="span" className="min-w-0 flex-1 truncate">
-                                      {ch.name}
-                                    </BidiText>
-                                  </span>
-                                  <span className="shrink-0 font-mono text-[11px] tabular-nums text-ink-muted">
-                                    {ch.mastery?.total ?? 0}
-                                  </span>
-                                </button>
-                              </div>
-
-                              {chExpanded && isChSelected && loadedChapter ? (
+                            <ExplorerDraggableChapter
+                              key={ch.id}
+                              chapter={ch}
+                              subjectId={subject.id}
+                              isSelected={isChSelected && !selectedTopicId}
+                              expanded={chExpanded}
+                              onToggleExpand={() => {
+                                const nextOpen = !chExpanded;
+                                setExpandedChapters((prev) => ({
+                                  ...prev,
+                                  [ch.id]: nextOpen,
+                                }));
+                                if (nextOpen) {
+                                  ensureChapterTopicsLoaded(ch.id);
+                                }
+                              }}
+                              onSelect={() => {
+                                handleSelectChapterNode(subject.id, ch.id);
+                                ensureChapterTopicsLoaded(ch.id);
+                              }}
+                            >
+                              {chExpanded ? (
                                 <ul className="ms-3 space-y-0.5 border-s border-hairline/80 ps-2 pt-0.5">
                                   <li>
                                     <button
                                       type="button"
                                       onClick={() => {
-                                        setSelectedTopicId(null);
-                                        setEditorTab('study_guide');
+                                        handleSelectChapterNode(subject.id, ch.id, 'study_guide');
                                       }}
                                       className={cn(
                                         'flex w-full cursor-pointer items-center justify-between gap-1.5 rounded-[7px] px-2 py-1 text-start text-[11px] transition-colors',
-                                        editorTab === 'study_guide'
+                                        isChSelected && editorTab === 'study_guide'
                                           ? 'bg-accent/12 font-semibold text-accent'
                                           : 'text-ink-muted hover:bg-surface-subtle hover:text-ink'
                                       )}
@@ -336,14 +524,18 @@ export function OrganizeExplorerPane({
                                         <IconBook size={12} />
                                         <span>{t('organize.explorer.tabStudyGuide')}</span>
                                       </span>
-                                      <span className="font-mono tabular-nums">
-                                        {studyGuideCount}
-                                      </span>
+                                      {isChSelected ? (
+                                        <span className="font-mono tabular-nums">
+                                          {studyGuideCount}
+                                        </span>
+                                      ) : null}
                                     </button>
                                   </li>
                                   {chTopics.map((tp) => {
                                     const isTpSelected =
-                                      selectedTopicId === tp.id && editorTab === 'sdtf_source';
+                                      isChSelected &&
+                                      selectedTopicId === tp.id &&
+                                      editorTab === 'sdtf_source';
                                     return (
                                       <li key={tp.id}>
                                         <button
@@ -373,72 +565,121 @@ export function OrganizeExplorerPane({
                                   })}
                                 </ul>
                               ) : null}
-                            </li>
+                            </ExplorerDraggableChapter>
                           );
                         })}
                       </ul>
                     ) : null}
-                  </div>
+                  </ExplorerDroppableSubject>
                 );
               })
             )}
+
+            <DragOverlay>
+              {draggingChapter ? (
+                <div className="flex items-center gap-1.5 rounded-[8px] border border-accent bg-surface-card px-2.5 py-1.5 text-xs font-semibold text-ink shadow-lg">
+                  <IconFolder size={13} className="text-accent" />
+                  <span className="max-w-[180px] truncate">{draggingChapter.name}</span>
+                </div>
+              ) : null}
+            </DragOverlay>
+          </DndContext>
         </div>
 
-        {/* Docked Syntax Errors Panel (bottom of File Tree) */}
+        {/* Docked Collapsible Syntax Errors Bar (bottom of File Tree, collapsed by default) */}
         {selectedChapterId && editorTab === 'sdtf_source' ? (
           <div
             data-testid="tree-syntax-errors"
             className={cn(
-              'shrink-0 border-t border-hairline px-3 py-2.5',
+              'shrink-0 border-t border-hairline px-2.5 py-1.5',
               syntaxErrors.length > 0 ? 'bg-danger/6' : 'bg-surface-card/55'
             )}
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 text-xs font-semibold text-ink">
-                {syntaxErrors.length > 0 ? (
-                  <IconErrorCircle size={13} className="shrink-0 text-danger" />
-                ) : (
-                  <IconCheckCircle size={13} className="shrink-0 text-success" />
-                )}
-                <span>{t('organize.explorer.syntaxErrorsTitle')}</span>
-              </span>
-              <Badge
-                tone={syntaxErrors.length > 0 ? 'danger' : 'success'}
-                className="tabular-nums text-[11px]"
+            <div className="flex items-center justify-between gap-1.5">
+              <button
+                type="button"
+                aria-expanded={treeErrorsOpen}
+                onClick={() => setTreeErrorsOpen((prev) => !prev)}
+                className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 rounded-[7px] px-1 py-0.5 text-start transition-colors hover:bg-surface-subtle/70"
               >
-                {syntaxErrors.length}
-              </Badge>
+                <span className="flex min-w-0 items-center gap-1.5 text-xs font-semibold text-ink">
+                  {syntaxErrors.length > 0 ? (
+                    <IconErrorCircle size={13} className="shrink-0 text-danger" />
+                  ) : (
+                    <IconCheckCircle size={13} className="shrink-0 text-success" />
+                  )}
+                  <span className="truncate">{t('organize.explorer.syntaxErrorsTitle')}</span>
+                </span>
+                <span className="flex shrink-0 items-center gap-1">
+                  <Badge
+                    tone={syntaxErrors.length > 0 ? 'danger' : 'success'}
+                    className="tabular-nums text-[11px]"
+                  >
+                    {syntaxErrors.length}
+                  </Badge>
+                  <IconCaretDown
+                    size={12}
+                    className={cn(
+                      'text-ink-muted transition-transform',
+                      treeErrorsOpen ? 'rotate-180' : ''
+                    )}
+                  />
+                </span>
+              </button>
+
+              {syntaxErrors.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => void handleCopyTreeErrors()}
+                  title={t('studio.splitEditor.copyErrorsBtn')}
+                  aria-label={t('studio.splitEditor.copyErrorsBtn')}
+                  className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-[7px] border border-hairline bg-surface-card px-1.5 text-[10px] font-medium text-ink-secondary transition-colors hover:border-accent/40 hover:text-ink"
+                >
+                  {copiedTreeErrors ? (
+                    <IconCheck size={11} className="text-success" />
+                  ) : (
+                    <IconCopy size={11} />
+                  )}
+                  <span>
+                    {copiedTreeErrors
+                      ? t('studio.splitEditor.copiedErrorsBtn')
+                      : t('studio.splitEditor.copyErrorsBtn')}
+                  </span>
+                </button>
+              ) : null}
             </div>
 
-            {syntaxErrors.length > 0 ? (
-              <div className="sd-scroll-quiet mt-2 max-h-44 space-y-1.5 overflow-y-auto pe-0.5">
-                {syntaxErrors.map((err, idx) => (
-                  <button
-                    key={`tree-err-${err.code}-${err.line}-${idx}`}
-                    type="button"
-                    onClick={() => jumpToLineRef.current(err.line)}
-                    className="flex w-full cursor-pointer items-start gap-2 rounded-[8px] border border-danger/30 bg-surface-card/90 p-2 text-start text-xs transition-colors hover:border-danger/60 hover:bg-danger/10"
-                  >
-                    <IconErrorCircle size={13} className="mt-0.5 shrink-0 text-danger" />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center justify-between gap-1.5 font-mono text-[11px] text-danger">
-                        <span className="truncate">{err.code}</span>
-                        <span className="shrink-0">
-                          {t('common.lineNumber', { line: err.line })}
+            {treeErrorsOpen ? (
+              syntaxErrors.length > 0 ? (
+                <div className="sd-scroll-quiet mt-2 max-h-44 space-y-1.5 overflow-y-auto pe-0.5">
+                  {syntaxErrors.map((err, idx) => (
+                    <button
+                      key={`tree-err-${err.code}-${err.line}-${idx}`}
+                      type="button"
+                      onClick={() => jumpToLineRef.current(err.line)}
+                      className="flex w-full cursor-pointer items-start gap-2 rounded-[8px] border border-danger/30 bg-surface-card/90 p-2 text-start text-xs transition-colors hover:border-danger/60 hover:bg-danger/10"
+                    >
+                      <IconErrorCircle size={13} className="mt-0.5 shrink-0 text-danger" />
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center justify-between gap-1.5 font-mono text-[11px] text-danger">
+                          <span className="truncate">{err.code}</span>
+                          <span className="shrink-0">
+                            {t('common.lineNumber', { line: err.line })}
+                          </span>
+                        </span>
+                        <span className="mt-0.5 block text-[11px] leading-snug text-ink-secondary">
+                          {formatSdtfDiagnostic(err, t)}
                         </span>
                       </span>
-                      <span className="mt-0.5 block text-[11px] leading-snug text-ink-secondary">
-                        {formatSdtfDiagnostic(err, t)}
-                      </span>
-                    </span>
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <p className="mt-1 text-[11px] text-ink-muted">
-                {t('organize.explorer.noSyntaxErrors')}
-              </p>
-            )}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <p className="mt-1.5 px-1 text-[11px] text-ink-muted">
+                  {t('organize.explorer.noSyntaxErrors')}
+                </p>
+              )
+            ) : null}
           </div>
         ) : null}
       </aside>
@@ -477,22 +718,6 @@ export function OrganizeExplorerPane({
                     className="h-7 px-2 text-xs"
                   >
                     {t('organize.explorer.editChapterBtn')}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    leadingIcon={<IconPlus size={13} />}
-                    onClick={() =>
-                      navigate({
-                        view: 'studio',
-                        subjectId: loadedChapter.subject_id,
-                        chapterId: loadedChapter.id,
-                        topicId: selectedTopicId,
-                      })
-                    }
-                    className="h-7 px-2 text-xs"
-                  >
-                    {t('organize.explorer.addContentBtn')}
                   </Button>
                   <Button
                     variant="secondary"
@@ -699,5 +924,103 @@ export function OrganizeExplorerPane({
         chapter={editingChapter}
       />
     </div>
+  );
+}
+
+function ExplorerDroppableSubject({
+  subject,
+  children,
+}: {
+  subject: Subject;
+  children: ReactNode;
+}) {
+  const { setNodeRef, isOver } = useDroppable({
+    id: `exp-sub:${subject.id}`,
+    data: { subject },
+  });
+
+  return (
+    <div
+      ref={setNodeRef}
+      className={cn(
+        'space-y-0.5 rounded-[10px] transition-colors',
+        isOver && 'bg-accent/12 ring-2 ring-accent/55'
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+
+function ExplorerDraggableChapter({
+  chapter,
+  subjectId,
+  isSelected,
+  expanded,
+  onToggleExpand,
+  onSelect,
+  children,
+}: {
+  chapter: ChapterWithStats;
+  subjectId: string;
+  isSelected: boolean;
+  expanded: boolean;
+  onToggleExpand: () => void;
+  onSelect: () => void;
+  children?: ReactNode;
+}) {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    id: `exp-ch:${chapter.id}`,
+    data: { chapter, sourceSubjectId: subjectId },
+  });
+
+  return (
+    <li ref={setNodeRef} className={cn('space-y-0.5', isDragging && 'opacity-40')}>
+      <div
+        className={cn(
+          'group flex items-center gap-0.5 rounded-[8px] pe-1 transition-colors',
+          isSelected
+            ? 'bg-accent/14 font-semibold text-ink'
+            : 'text-ink-secondary hover:bg-surface-subtle hover:text-ink'
+        )}
+      >
+        <button
+          type="button"
+          {...listeners}
+          {...attributes}
+          aria-label={chapter.name}
+          className="flex h-7 w-4 shrink-0 cursor-grab items-center justify-center rounded text-ink-muted opacity-40 transition-opacity hover:text-ink active:cursor-grabbing group-hover:opacity-100"
+        >
+          <IconDragHandle size={11} />
+        </button>
+        <button
+          type="button"
+          onClick={onToggleExpand}
+          aria-expanded={expanded}
+          className="flex h-7 w-5 shrink-0 cursor-pointer items-center justify-center rounded-[6px] text-ink-muted hover:text-ink"
+        >
+          <IconCaretDown
+            size={11}
+            className={cn('transition-transform duration-150', !expanded && 'rotate-90 rtl:-rotate-90')}
+          />
+        </button>
+        <button
+          type="button"
+          onClick={onSelect}
+          className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-1.5 py-1.5 text-start text-xs"
+        >
+          <span className="flex min-w-0 flex-1 items-center gap-1.5">
+            <IconFolder size={13} className={isSelected ? 'text-accent' : 'text-ink-muted'} />
+            <BidiText as="span" className="min-w-0 flex-1 truncate">
+              {chapter.name}
+            </BidiText>
+          </span>
+          <span className="shrink-0 font-mono text-[11px] tabular-nums text-ink-muted">
+            {chapter.mastery?.total ?? 0}
+          </span>
+        </button>
+      </div>
+      {children}
+    </li>
   );
 }

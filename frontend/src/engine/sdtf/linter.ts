@@ -1,6 +1,7 @@
 import type {
   QuestionType,
   SdtfDiagnostic,
+  SdtfDiagnosticCategory,
   SdtfParsedChapter,
   SdtfParsedGlossary,
   SdtfParsedQuestion,
@@ -10,6 +11,80 @@ import type {
   SdtfSeverity,
   SdtfSourceFormat,
 } from '@/types';
+
+const DIAG_CATEGORY_BY_CODE: Record<string, SdtfDiagnosticCategory> = {
+  MISSING_PROMPT: 'structure',
+  TOO_FEW_OPTIONS: 'structure',
+  TOO_FEW_ORDER_ITEMS: 'structure',
+  UNRECOGNIZED_QUESTION_BLOCK: 'structure',
+  MALFORMED_HEADER: 'structure',
+  UNKNOWN_HEADER_SYNTAX: 'structure',
+  ANSWER_CONFLICT: 'answer',
+  MISSING_ANSWER: 'answer',
+  INVALID_ANSWER_LETTER: 'answer',
+  ANSWER_LENGTH_BIAS: 'style',
+  NON_CONTIGUOUS_OPTION_LETTERS: 'style',
+  NON_SEQUENTIAL_ORDER_NUMBERS: 'style',
+  DUPLICATE_QUESTION: 'style',
+  DUPLICATE_OPTION_FEEDBACK: 'style',
+  ORPHAN_PRIMER_DIRECTIVE: 'directive',
+  ORPHAN_QUESTION_DIRECTIVE: 'directive',
+  EMPTY_DIRECTIVE_VALUE: 'directive',
+  MALFORMED_DIRECTIVE: 'directive',
+  MALFORMED_COMPARE_DIRECTIVE: 'directive',
+  INVALID_ID_TAG: 'syntax',
+  MALFORMED_ID_TAG: 'syntax',
+  MIXED_QUESTION_SYNTAX: 'syntax',
+  DUPLICATE_OPTION_LETTER: 'syntax',
+  DUPLICATE_OPTION: 'syntax',
+  ORPHAN_OPTION_FEEDBACK: 'syntax',
+  EMPTY_FEEDBACK_TEXT: 'syntax',
+  MALFORMED_OPTION_STAR: 'syntax',
+  MALFORMED_OPTION_DELIMITER: 'syntax',
+  OPTION_LETTER_OUT_OF_RANGE: 'syntax',
+  EMPTY_OPTION_TEXT: 'syntax',
+  MALFORMED_ORDER_DELIMITER: 'syntax',
+  EMPTY_BULLET_TEXT: 'syntax',
+  UNEXPECTED_LINE: 'syntax',
+};
+
+export interface DiagnosticSpan {
+  column?: number;
+  endColumn?: number;
+  offendingText?: string;
+  hintKey?: string;
+  category?: SdtfDiagnosticCategory;
+}
+
+export function computeLineSpan(
+  rawLine: string,
+  token?: string
+): { column: number; endColumn: number; offendingText: string } {
+  const stripped = rawLine.trim();
+  if (token) {
+    const idx = rawLine.indexOf(token);
+    if (idx >= 0) {
+      return {
+        column: idx + 1,
+        endColumn: idx + 1 + token.length,
+        offendingText: token,
+      };
+    }
+  }
+  const leading = rawLine.length - rawLine.trimStart().length;
+  if (!stripped) {
+    return {
+      column: 1,
+      endColumn: Math.max(2, rawLine.length + 1),
+      offendingText: rawLine,
+    };
+  }
+  return {
+    column: leading + 1,
+    endColumn: leading + 1 + stripped.length,
+    offendingText: stripped,
+  };
+}
 
 export const OPTION_LETTERS = 'ABCDEFGH';
 
@@ -108,15 +183,21 @@ export function makeDiagnostic(
   line: number,
   message: string,
   messageKey?: string,
-  params?: Record<string, string | number>
+  params?: Record<string, string | number>,
+  span?: DiagnosticSpan
 ): SdtfDiagnostic {
   const diag: SdtfDiagnostic = {
     severity,
     code,
     line: Math.trunc(line),
+    category: span?.category ?? DIAG_CATEGORY_BY_CODE[code] ?? 'syntax',
     message,
     messageKey: messageKey ?? `sdtf.diag.${code}`,
+    hintKey: span?.hintKey ?? `sdtf.hint.${code}`,
   };
+  if (span?.column !== undefined) diag.column = Math.trunc(span.column);
+  if (span?.endColumn !== undefined) diag.endColumn = Math.trunc(span.endColumn);
+  if (span?.offendingText !== undefined) diag.offendingText = span.offendingText;
   if (params) {
     diag.params = params;
   }

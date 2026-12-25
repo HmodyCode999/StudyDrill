@@ -23,7 +23,7 @@ import {
 } from '@/engine/i18n';
 import { bridgeClient } from '@/engine/platform/bridgeClient';
 import { parseSdtf } from '@/engine/sdtf';
-import { useCatalogStore, type DrillSessionState } from '@/stores';
+import { useCatalogStore, useUIStore, type DrillSessionState } from '@/stores';
 import type { PyWebViewBridgeApi, Question } from '@/types';
 import { HelpView } from '@/views/help/HelpView';
 import { SessionFeedbackPanel } from '@/views/session/SessionFeedbackPanel';
@@ -431,6 +431,7 @@ describe('i18n Dictionary Parity & Runtime Engine (lan/ar/*.json <-> lan/en/*.js
       get_app_help_doc: getAppHelpDocSpy,
     } as unknown as PyWebViewBridgeApi);
 
+    useUIStore.setState({ heraldicThemeEnabled: false });
     const { container } = render(<HelpView />);
 
     expect(screen.getByText(/أسرع طريقة لإضافة مادة وفصول بالـ AI/)).toBeInTheDocument();
@@ -443,6 +444,7 @@ describe('i18n Dictionary Parity & Runtime Engine (lan/ar/*.json <-> lan/en/*.js
       expect(clipboardSpy).toHaveBeenCalledWith('# StudyDrill — Application Map');
     });
 
+    // Classic emblem, motto, and credits sit cleanly above the unlit coastal lighthouse
     const emblem = container.querySelector('svg.sd-emblem--flame');
     expect(emblem).not.toBeNull();
     expect(emblem).toHaveAttribute('height', '116');
@@ -454,14 +456,106 @@ describe('i18n Dictionary Parity & Runtime Engine (lan/ar/*.json <-> lan/en/*.js
     expect(creatorLink).toHaveAttribute('target', '_blank');
     expect(creatorLink).not.toHaveAttribute('title');
 
-    const versionLink = screen.getByRole('link', { name: /v3\.0\.0/i });
+    const versionLink = screen.getByRole('link', { name: /v3\.1\.0/i });
     expect(versionLink).toHaveAttribute(
       'href',
       'https://github.com/HmodyCode999/StudyDrill/releases'
     );
     expect(versionLink).toHaveAttribute('target', '_blank');
     expect(versionLink).not.toHaveAttribute('title');
-  });
+
+    const castleWrap = screen.getByTestId('citadel-flame-castle');
+    const bannerWrap = screen.getByTestId('citadel-dragon-banner');
+    const redKeepWrap = screen.getByTestId('citadel-red-keep');
+    expect(castleWrap.querySelector('svg[data-flame]')).toHaveAttribute('data-flame', 'off');
+    expect(redKeepWrap.querySelector('svg[data-burning]')).toHaveAttribute('data-burning', 'false');
+    expect(bannerWrap).toHaveAttribute('data-raised', 'false');
+    expect(screen.queryByTestId('citadel-golden-dragon')).toBeNull();
+
+    const emblemZone = screen.getByTestId('emblem-flame-dropzone');
+    vi.spyOn(emblemZone, 'getBoundingClientRect').mockReturnValue({
+      left: 100,
+      top: 100,
+      right: 220,
+      bottom: 240,
+      width: 120,
+      height: 140,
+      x: 100,
+      y: 100,
+      toJSON: () => ({}),
+    });
+    vi.spyOn(castleWrap, 'getBoundingClientRect').mockReturnValue({
+      left: 400,
+      top: 320,
+      right: 580,
+      bottom: 520,
+      width: 180,
+      height: 200,
+      x: 400,
+      y: 320,
+      toJSON: () => ({}),
+    });
+
+    // Dropping flame anywhere outside the lighthouse does nothing (no dashed target ring hints)
+    fireEvent.pointerDown(screen.getByTestId('emblem-flame-handle'), {
+      button: 0,
+      pointerType: 'mouse',
+      clientX: 160,
+      clientY: 120,
+    });
+    expect(screen.getByTestId('dragged-flame-orb')).toBeInTheDocument();
+    expect(container.querySelector('.sd-flame-drop-ring')).toBeNull();
+    fireEvent(window, new MouseEvent('pointerup', { bubbles: true, clientX: 15, clientY: 15 }));
+    expect(useUIStore.getState().heraldicThemeEnabled).toBe(false);
+
+    // Drag flame from StudyDrill emblem onto the unlit lighthouse brazier -> ignites Easter egg
+    fireEvent.pointerDown(screen.getByTestId('emblem-flame-handle'), {
+      button: 0,
+      pointerType: 'mouse',
+      clientX: 160,
+      clientY: 120,
+    });
+    fireEvent(
+      window,
+      new MouseEvent('pointermove', { bubbles: true, clientX: 490, clientY: 380 })
+    );
+    fireEvent(
+      window,
+      new MouseEvent('pointerup', { bubbles: true, clientX: 490, clientY: 380 })
+    );
+
+    expect(useUIStore.getState().heraldicThemeEnabled).toBe(true);
+    expect(bannerWrap).toHaveAttribute('data-raised', 'true');
+    expect(castleWrap.querySelector('svg[data-flame]')).toHaveAttribute('data-flame', 'high');
+    // Beacon grab handle sits above FlameCastle (z-30) so dragging the fire back is never occluded
+    const beaconHandle = screen.getByTestId('beacon-flame-handle');
+    expect(beaconHandle.className).toContain('z-30');
+    expect(
+      await screen.findByTestId('citadel-golden-dragon', {}, { timeout: 2200 })
+    ).toBeInTheDocument();
+
+    // Drag flame BACK from the lit lighthouse to the StudyDrill emblem -> extinguishes & dragon flies off
+    fireEvent.pointerDown(beaconHandle, {
+      button: 0,
+      pointerType: 'mouse',
+      clientX: 490,
+      clientY: 360,
+    });
+    fireEvent(
+      window,
+      new MouseEvent('pointermove', { bubbles: true, clientX: 160, clientY: 140 })
+    );
+    fireEvent(
+      window,
+      new MouseEvent('pointerup', { bubbles: true, clientX: 160, clientY: 140 })
+    );
+
+    expect(useUIStore.getState().heraldicThemeEnabled).toBe(false);
+    expect(bannerWrap).toHaveAttribute('data-raised', 'false');
+    expect(castleWrap.querySelector('svg[data-flame]')).toHaveAttribute('data-flame', 'off');
+    expect(redKeepWrap.querySelector('svg[data-burning]')).toHaveAttribute('data-burning', 'false');
+    expect(screen.getByTestId('citadel-golden-dragon')).toHaveAttribute('data-phase', 'exiting');
+  }, 10_000);
 });
 
 describe('Strict UI <-> Engine Architectural Boundaries & Directory Hygiene', () => {
@@ -588,9 +682,21 @@ describe('AiBridgeBar Language Parameterization & Persistence', () => {
       />
     );
 
-    expect(screen.getByText(/أرفق ملف المحاضرة أو السلايدات مع البرومبت/)).toBeInTheDocument();
+    // Compact bar keeps studio header clean (no bulky descriptive banner)
+    expect(
+      screen.queryByText(/أرفق ملف المحاضرة أو السلايدات مع البرومبت/)
+    ).not.toBeInTheDocument();
 
-    const examSelect = screen.getByLabelText(/لغة الأسئلة والاختيارات/);
+    // Open streamlined customization dialog
+    fireEvent.click(screen.getByRole('button', { name: /خيارات ومعاينة البرومبت/ }));
+
+    // Bottom preview box, copy guide button, style samples, and full spec checkbox are removed
+    expect(screen.queryByRole('button', { name: /تحديث المعاينة/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /نسخ دليل الصيغة/ })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/عدد الأمثلة من أسئلتك/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/تضمين قواعد صيغة SDTF كاملة/)).not.toBeInTheDocument();
+
+    const examSelect = await screen.findByLabelText(/لغة الأسئلة والاختيارات/);
     const explainSelect = screen.getByLabelText(/لغة الشرح والتبسيط/);
 
     expect(examSelect.textContent).toContain('English');
@@ -607,7 +713,9 @@ describe('AiBridgeBar Language Parameterization & Persistence', () => {
       expect(setPreferenceSpy).toHaveBeenCalledWith('ai_explanation_language', 'English');
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /نسخ برومبت AI/ }));
+    // Switch to per-type count distribution and copy prompt
+    fireEvent.click(screen.getByRole('radio', { name: /عدد لكل نوع/ }));
+    fireEvent.click(screen.getByRole('button', { name: /نسخ البرومبت وإغلاق/ }));
 
     await waitFor(() => {
       expect(buildPromptSpy).toHaveBeenCalledWith(
@@ -616,9 +724,11 @@ describe('AiBridgeBar Language Parameterization & Persistence', () => {
         'ch1',
         null,
         expect.objectContaining({
-          target_question_count: null,
           exam_language: 'French',
           explanation_language: 'English',
+          question_distribution: expect.objectContaining({
+            mode: 'per_type',
+          }),
         })
       );
     });

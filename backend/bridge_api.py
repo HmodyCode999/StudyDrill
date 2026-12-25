@@ -2,13 +2,22 @@
 
 from __future__ import annotations
 
+import contextlib
+import os
 import sqlite3
+import threading
+import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
 from backend.config import APP_VERSION, AppConfig
 from backend.db.connection import DatabaseError, DatabaseManager
+from backend.file_association import (
+    READONLY_EXTERNAL_EXTENSIONS,
+    get_sdtf_file_association_status,
+    register_sdtf_file_association,
+)
 from backend.logging_setup import get_logger
 from backend.parser.sdtf_parser import build_existing_hash_map, parse_import
 from backend.parser.sdtf_serializer import (
@@ -27,8 +36,20 @@ from backend.repositories import (
 )
 from backend.services.prompt_builder import PromptBuilder
 from backend.services.structure_ops import StructureOpsService
+from backend.window_manager import evaluate_js_with_timeout
 
 logger = get_logger("bridge_api")
+
+EXTERNAL_FILE_MAX_BYTES = 2 * 1024 * 1024
+EXTERNAL_MTIME_TOLERANCE_MS = 1500
+
+
+class _ExternalFileConflictError(Exception):
+    """Raised when an external file on disk changed after it was opened."""
+
+    def __init__(self, message: str, details: dict[str, Any]) -> None:
+        super().__init__(message)
+        self.details = details
 
 
 def _ok(data: Any) -> dict[str, Any]:
@@ -82,6 +103,62 @@ class BridgeAPI:
         self._ops = StructureOpsService(db, backup_repo=self._backup)
         self._window: Any | None = None
         self._window_manager: Any | None = None
+        self._external_lock = threading.RLock()
+        self._authorized_external_paths: set[str] = set()
+        self._pending_external_files: list[Path] = []
+        self._has_unsaved_changes = False
+        self._allow_force_close = False
+
+    def _enqueue_external_file(self, path: Path | str) -> Path | None:
+        """Authorize and queue an external `.sdtf` file path launched via OS or IPC."""
+        try:
+            resolved = Path(path).expanduser().resolve()
+        except OSError:
+            return None
+        if not resolved.is_file():
+            return None
+        key = str(resolved).lower()
+        with self._external_lock:
+            self._authorized_external_paths.add(key)
+            self._pending_external_files.append(resolved)
+        return resolved
+
+    def _authorize_external_path(self, path: Path) -> Path:
+        resolved = path.expanduser().resolve()
+        with self._external_lock:
+            self._authorized_external_paths.add(str(resolved).lower())
+        return resolved
+
+    def _is_external_path_authorized(self, path: Path) -> bool:
+        key = str(path.expanduser().resolve()).lower()
+        with self._external_lock:
+            return key in self._authorized_external_paths
+
+    def _read_external_file_payload(self, target: Path) -> dict[str, Any]:
+        resolved = target.expanduser().resolve()
+        if not resolved.is_file():
+            raise FileNotFoundError(f"External file does not exist: {resolved}")
+        stat = resolved.stat()
+        if stat.st_size > EXTERNAL_FILE_MAX_BYTES:
+            raise ValueError(
+                f"External file exceeds maximum supported size ({EXTERNAL_FILE_MAX_BYTES // (1024 * 1024)} MB)"
+            )
+        raw_bytes = resolved.read_bytes()
+        try:
+            content = raw_bytes.decode("utf-8-sig")
+        except UnicodeDecodeError as exc:
+            raise ValueError("Selected file is not valid UTF-8 text") from exc
+        is_readonly_ext = resolved.suffix.lower() in READONLY_EXTERNAL_EXTENSIONS
+        writable = (not is_readonly_ext) and os.access(resolved, os.W_OK)
+        return {
+            "path": str(resolved),
+            "filename": resolved.name,
+            "directory": str(resolved.parent),
+            "content": content,
+            "readonly": not writable,
+            "mtime_ms": int(stat.st_mtime * 1000),
+            "size_bytes": int(stat.st_size),
+        }
 
     def _attach_window(self, window: Any | None, window_manager: Any | None = None) -> None:
         """Bind the active PyWebView window and optional WindowManager for native OS dialogs and chrome."""
@@ -97,8 +174,12 @@ class BridgeAPI:
             return _err("NOT_FOUND", str(msg))
         except FileNotFoundError as exc:
             return _err("NOT_FOUND", str(exc))
+        except PermissionError as exc:
+            return _err("FORBIDDEN", str(exc))
         except ValueError as exc:
             return _err("VALIDATION_ERROR", str(exc))
+        except _ExternalFileConflictError as exc:
+            return _err("CONFLICT", str(exc), exc.details)
         except sqlite3.IntegrityError as exc:
             return _err("CONFLICT", f"Database constraint violation: {exc}")
         except DatabaseError as exc:
@@ -551,6 +632,21 @@ class BridgeAPI:
             )
         )
 
+    def get_study_analytics(self, daily_goal: int = 5) -> dict[str, Any]:
+        return self._run(lambda: self._progress.get_study_analytics(daily_goal=daily_goal))
+
+    def record_session_streak(
+        self,
+        ending_streak: int,
+        scope_key: str | None = None,
+    ) -> dict[str, Any]:
+        return self._run(
+            lambda: self._progress.record_session_ending_streak(
+                ending_streak,
+                scope_key=scope_key,
+            )
+        )
+
     def get_progress_map(self, question_ids: Sequence[str] | None = None) -> dict[str, Any]:
         return self._run(lambda: self._progress.get_progress_map(question_ids))
 
@@ -863,6 +959,7 @@ class BridgeAPI:
                 user_notes=str(opts.get("user_notes", "")),
                 target_question_count=opts.get("target_question_count"),
                 question_types=opts.get("question_types"),
+                question_distribution=opts.get("question_distribution"),
                 style_sample_count=int(opts.get("style_sample_count", 3)),
                 include_full_spec=bool(opts.get("include_full_spec", True)),
                 audit_limit=opts.get("audit_limit"),
@@ -947,6 +1044,20 @@ class BridgeAPI:
                 list(source_topic_ids),
                 target_topic_id,
                 archive_sources=bool(archive_sources),
+            )
+        )
+
+    def move_chapter(
+        self,
+        chapter_id: str,
+        target_subject_id: str,
+        create_snapshot: bool = True,
+    ) -> dict[str, Any]:
+        return self._run(
+            lambda: self._ops.move_chapter(
+                chapter_id,
+                target_subject_id,
+                create_snapshot=bool(create_snapshot),
             )
         )
 
@@ -1100,7 +1211,7 @@ class BridgeAPI:
 
             dialog_type = getattr(getattr(webview, "FileDialog", webview), "OPEN", 10)
             filters = tuple(str(ft) for ft in file_types) if file_types else (
-                "SDTF Files (*.sdtf;*.txt)",
+                "StudyDrill Text Format (*.sdtf;*.txt;*.md)",
                 "All files (*.*)",
             )
             chosen = self._window.create_file_dialog(
@@ -1140,3 +1251,248 @@ class BridgeAPI:
         except Exception as exc:
             logger.exception("open_text_dialog failed")
             return _err("INTERNAL_ERROR", f"Failed to open file: {exc}")
+
+    # ------------------------------------------------------------------
+    # External .sdtf Document Lifecycle & OS File Association
+    # ------------------------------------------------------------------
+
+    def consume_pending_external_file(self) -> dict[str, Any]:
+        """Pop and read the next OS/IPC-launched external `.sdtf` file if queued."""
+
+        def _exec() -> dict[str, Any]:
+            next_path: Path | None = None
+            with self._external_lock:
+                while self._pending_external_files:
+                    candidate = self._pending_external_files.pop(0)
+                    if candidate.is_file():
+                        next_path = candidate
+                        break
+            if next_path is None:
+                return {"file": None}
+            return {"file": self._read_external_file_payload(next_path)}
+
+        return self._run(_exec)
+
+    def open_external_sdtf(self, file_path: str | None = None) -> dict[str, Any]:
+        """Open an external `.sdtf` file (via native dialog or reload of an authorized path)."""
+
+        def _exec() -> dict[str, Any]:
+            if file_path is not None and str(file_path).strip():
+                candidate = Path(str(file_path)).expanduser().resolve()
+                if not self._is_external_path_authorized(candidate):
+                    raise PermissionError("Reload denied for unauthorized file path")
+                return {
+                    "opened": True,
+                    "cancelled": False,
+                    "file": self._read_external_file_payload(candidate),
+                }
+
+            if self._window is None:
+                raise RuntimeError("Native desktop window is not attached for file dialogs")
+            import webview
+
+            dialog_type = getattr(getattr(webview, "FileDialog", webview), "OPEN", 10)
+            chosen = self._window.create_file_dialog(
+                dialog_type,
+                allow_multiple=False,
+                file_types=(
+                    "StudyDrill Text Format (*.sdtf;*.txt;*.md)",
+                    "All files (*.*)",
+                ),
+            )
+            if not chosen:
+                return {"opened": False, "cancelled": True, "file": None}
+            target_str = chosen[0] if isinstance(chosen, (list, tuple)) else str(chosen)
+            resolved = self._authorize_external_path(Path(str(target_str)))
+            return {
+                "opened": True,
+                "cancelled": False,
+                "file": self._read_external_file_payload(resolved),
+            }
+
+        try:
+            return _ok(_exec())
+        except RuntimeError as exc:
+            return _err("NO_WINDOW", str(exc))
+        except PermissionError as exc:
+            return _err("FORBIDDEN", str(exc))
+        except FileNotFoundError as exc:
+            return _err("NOT_FOUND", str(exc))
+        except ValueError as exc:
+            return _err("VALIDATION_ERROR", str(exc))
+        except Exception as exc:
+            logger.exception("open_external_sdtf failed")
+            return _err("INTERNAL_ERROR", f"Failed to open external SDTF file: {exc}")
+
+    def _should_allow_window_close(self) -> bool:
+        """PyWebView close guard: veto immediate close if unsaved changes exist and prompt UI."""
+        with self._external_lock:
+            if self._allow_force_close or not self._has_unsaved_changes:
+                return True
+        active_win = self._window
+        if active_win is not None:
+            def _dispatch_close_prompt() -> None:
+                with contextlib.suppress(Exception):
+                    evaluate_js_with_timeout(
+                        active_win,
+                        "window.dispatchEvent(new CustomEvent('studydrill:close-requested'));",
+                        timeout_sec=3.0,
+                    )
+
+            threading.Thread(
+                target=_dispatch_close_prompt,
+                name="StudyDrill-ClosePrompt",
+                daemon=True,
+            ).start()
+        return False
+
+    def set_unsaved_changes(self, dirty: bool) -> dict[str, Any]:
+        """Track whether an active external or quick editor currently holds unsaved changes."""
+        with self._external_lock:
+            self._has_unsaved_changes = bool(dirty)
+            if self._has_unsaved_changes:
+                self._allow_force_close = False
+        return _ok({"dirty": self._has_unsaved_changes})
+
+    def confirm_app_close(self) -> dict[str, Any]:
+        """Allow and trigger native desktop window close after user confirms save/discard."""
+        with self._external_lock:
+            self._has_unsaved_changes = False
+            self._allow_force_close = True
+        active_win = self._window
+        if active_win is not None:
+            def _destroy_async() -> None:
+                time.sleep(0.05)
+                with contextlib.suppress(Exception):
+                    active_win.destroy()
+
+            threading.Thread(
+                target=_destroy_async,
+                name="StudyDrill-ConfirmClose",
+                daemon=True,
+            ).start()
+        return _ok({"closing": True})
+
+    def write_external_sdtf(
+        self,
+        file_path: str,
+        content: str,
+        expected_mtime_ms: int | None = None,
+        force: bool = False,
+    ) -> dict[str, Any]:
+        """Atomically save updated SDTF text back to an authorized external file with mtime guard."""
+
+        def _exec() -> dict[str, Any]:
+            raw_path = str(file_path or "").strip()
+            if not raw_path:
+                raise ValueError("file_path is required")
+            target = Path(raw_path).expanduser().resolve()
+            if not self._is_external_path_authorized(target):
+                raise PermissionError("Write denied: external file path was not opened in this session")
+            if target.suffix.lower() in READONLY_EXTERNAL_EXTENSIONS:
+                raise PermissionError(
+                    "Write denied: .txt and .md files open read-only in StudyDrill; use Save As (.sdtf) or Add to Library."
+                )
+
+            if expected_mtime_ms is not None and not force and target.exists():
+                disk_mtime_ms = int(target.stat().st_mtime * 1000)
+                if abs(disk_mtime_ms - int(expected_mtime_ms)) > EXTERNAL_MTIME_TOLERANCE_MS:
+                    raise _ExternalFileConflictError(
+                        "External file was modified on disk since it was opened. Reload or overwrite explicitly.",
+                        {
+                            "disk_mtime_ms": disk_mtime_ms,
+                            "expected_mtime_ms": int(expected_mtime_ms),
+                            "path": str(target),
+                        },
+                    )
+
+            encoded = str(content or "").encode("utf-8")
+            tmp_path = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+            try:
+                tmp_path.write_bytes(encoded)
+                os.replace(tmp_path, target)
+            except OSError:
+                try:
+                    if tmp_path.exists():
+                        tmp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                # Fallback to direct write if directory blocks temp file creation
+                target.write_bytes(encoded)
+
+            stat = target.stat()
+            return {
+                "saved": True,
+                "path": str(target),
+                "bytes_written": len(encoded),
+                "mtime_ms": int(stat.st_mtime * 1000),
+            }
+
+        return self._run(_exec)
+
+    def save_external_sdtf_as(
+        self,
+        content: str,
+        default_filename: str = "questions.sdtf",
+    ) -> dict[str, Any]:
+        """Save SDTF text to a new path via native dialog and authorize it for auto-save."""
+
+        def _exec() -> dict[str, Any]:
+            if self._window is None:
+                raise RuntimeError("Native desktop window is not attached for file dialogs")
+            import webview
+
+            dialog_type = getattr(getattr(webview, "FileDialog", webview), "SAVE", 30)
+            suggested = Path(str(default_filename or "questions.sdtf"))
+            if suggested.suffix.lower() in READONLY_EXTERNAL_EXTENSIONS or not suggested.suffix:
+                suggested = suggested.with_suffix(".sdtf")
+            chosen = self._window.create_file_dialog(
+                dialog_type,
+                save_filename=suggested.name,
+                file_types=(
+                    "StudyDrill Text Format (*.sdtf)",
+                    "All files (*.*)",
+                ),
+            )
+            if not chosen:
+                return {"saved": False, "cancelled": True, "file": None}
+            target_str = chosen[0] if isinstance(chosen, (list, tuple)) else str(chosen)
+            target = Path(str(target_str))
+            if not target.suffix:
+                target = target.with_suffix(".sdtf")
+            encoded = str(content or "").encode("utf-8")
+            target.write_bytes(encoded)
+            resolved = self._authorize_external_path(target)
+            return {
+                "saved": True,
+                "cancelled": False,
+                "file": self._read_external_file_payload(resolved),
+            }
+
+        try:
+            return _ok(_exec())
+        except RuntimeError as exc:
+            return _err("NO_WINDOW", str(exc))
+        except Exception as exc:
+            logger.exception("save_external_sdtf_as failed")
+            return _err("INTERNAL_ERROR", f"Failed to save external SDTF file: {exc}")
+
+    def get_file_association_status(self) -> dict[str, Any]:
+        """Return current Windows `.sdtf` file association and custom shell icon status."""
+
+        def _exec() -> dict[str, Any]:
+            if self._config is None:
+                return {"supported": False, "registered": False}
+            return get_sdtf_file_association_status(self._config)
+
+        return self._run(_exec)
+
+    def register_file_association(self) -> dict[str, Any]:
+        """Register or repair Windows HKCU `.sdtf` association with custom icon."""
+
+        def _exec() -> dict[str, Any]:
+            if self._config is None:
+                return {"supported": False, "registered": False}
+            return register_sdtf_file_association(self._config, force_notify=True)
+
+        return self._run(_exec)

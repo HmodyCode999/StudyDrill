@@ -18,7 +18,19 @@ import { cn } from '@/engine/theme';
 import { catalogService } from '@/services';
 import { useCatalogStore, useUIStore } from '@/stores';
 import type { ChapterDetail } from '@/types';
-import { StudyGuideRenderer } from './StudyGuideRenderer';
+import { StudyGuideRenderer, type StudyGuideFontScale } from './StudyGuideRenderer';
+
+const FONT_SCALE_STORAGE_KEY = 'studydrill.sg.fontScale';
+
+function loadInitialFontScale(): StudyGuideFontScale {
+  try {
+    const saved = window.localStorage.getItem(FONT_SCALE_STORAGE_KEY);
+    if (saved === 'sm' || saved === 'md' || saved === 'lg') return saved;
+  } catch {
+    // Ignore storage restrictions
+  }
+  return 'md';
+}
 
 export interface ChapterStudyGuideTabProps {
   chapter: ChapterDetail;
@@ -39,7 +51,17 @@ export function ChapterStudyGuideTab({
   );
 
   const [activeId, setActiveId] = useState<string>(guides[0]?.id ?? '');
+  const [fontScale, setFontScale] = useState<StudyGuideFontScale>(loadInitialFontScale);
   const [editorOpen, setEditorOpen] = useState(false);
+
+  const handleFontScale = (next: StudyGuideFontScale) => {
+    setFontScale(next);
+    try {
+      window.localStorage.setItem(FONT_SCALE_STORAGE_KEY, next);
+    } catch {
+      // Ignore storage restrictions
+    }
+  };
   const [editingEntry, setEditingEntry] = useState<StudyGuideEntry | null>(null);
 
   const [draftTitle, setDraftTitle] = useState('');
@@ -229,17 +251,49 @@ export function ChapterStudyGuideTab({
 
           {/* Focused Reading Surface */}
           {activeGuide ? (
-            <DoubleBezelPlate padding="lg">
-              <div className="mx-auto max-w-4xl space-y-5">
-                <header className="border-b border-hairline pb-3 text-start">
-                  <h2 className="text-xl font-bold text-ink">
+            <DoubleBezelPlate padding="none" className="p-5 sm:p-8">
+              <div className="mx-auto max-w-[820px] space-y-6">
+                <header className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline pb-3.5 text-start">
+                  <h2 className="text-xl font-bold tracking-tight text-ink">
                     <BidiText>{activeGuide.title}</BidiText>
                   </h2>
+                  <div
+                    role="group"
+                    aria-label="Font size"
+                    className="inline-flex items-center rounded-[9px] border border-hairline bg-surface-subtle p-0.5"
+                  >
+                    {(
+                      [
+                        { id: 'sm', label: 'A-' },
+                        { id: 'md', label: 'A' },
+                        { id: 'lg', label: 'A+' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = fontScale === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => handleFontScale(opt.id)}
+                          className={cn(
+                            'h-7 min-w-8 cursor-pointer rounded-[7px] px-2 font-mono text-xs font-semibold transition-colors',
+                            active
+                              ? 'bg-surface-card text-ink shadow-xs'
+                              : 'text-ink-muted hover:text-ink'
+                          )}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </header>
 
                 <StudyGuideRenderer
                   content={activeGuide.content}
                   stripImages={activeGuide.stripImages}
+                  fontScale={fontScale}
                   onOpenStudio={onOpenStudio}
                 />
               </div>

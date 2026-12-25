@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Button,
   DialogContent,
@@ -6,28 +6,38 @@ import {
   IconCheckCircle,
   IconSave,
   IconWarning,
+  Select,
 } from '@/components/primitives';
 import { AiBridgeBar, QuickQuestionForm, SdtfSplitStudio } from '@/components/studio';
 import { formatErrorWithI18n, formatSdtfDiagnostic, useI18n } from '@/engine/i18n';
+import { matchesShortcutKey } from '@/engine/platform';
 import { parseImport } from '@/engine/sdtf';
 import { cn } from '@/engine/theme';
 import { catalogService, studioService } from '@/services';
 import { useCatalogStore, useUIStore } from '@/stores';
-import type { PromptMode, SdtfSyncResult, TopicWithDetails } from '@/types';
+import type {
+  ChapterWithStats,
+  PromptMode,
+  SdtfSyncResult,
+  SubjectWithStats,
+  TopicWithDetails,
+} from '@/types';
 import {
   StudioContextPanel,
   type StudioScope,
   type StudioTab,
 } from './StudioContextPanel';
-import { ManualChapterForm, ManualSubjectForm } from './StudioManualForms';
+import { StudioLibraryTree } from './StudioLibraryTree';
 
 export function ContentStudioView() {
   const { t } = useI18n();
   const route = useUIStore((s) => s.route);
   const navigate = useUIStore((s) => s.navigate);
+  const setUnsavedGuard = useUIStore((s) => s.setUnsavedGuard);
   const pushToast = useUIStore((s) => s.pushToast);
 
   const subjects = useCatalogStore((s) => s.subjects);
+  const allChapters = useCatalogStore((s) => s.chapters);
   const chaptersBySubject = useCatalogStore((s) => s.chaptersBySubject);
   const refreshCatalog = useCatalogStore((s) => s.refreshCatalog);
   const loadSubjectDetail = useCatalogStore((s) => s.loadSubjectDetail);
@@ -38,6 +48,11 @@ export function ContentStudioView() {
   const [selectedTopicId, setSelectedTopicId] = useState<string>(route.topicId ?? '');
   const [chapterTopics, setChapterTopics] = useState<TopicWithDetails[]>([]);
   const [existingHashMap, setExistingHashMap] = useState<Map<string, Set<string>>>(new Map());
+
+  const [treeOpen, setTreeOpen] = useState(false);
+  const [quickQuestionOpen, setQuickQuestionOpen] = useState(false);
+  const [quickChapterId, setQuickChapterId] = useState<string>('');
+  const [quickTopics, setQuickTopics] = useState<TopicWithDetails[]>([]);
 
   const scope: StudioScope = selectedChapterId
     ? 'chapter'
@@ -96,6 +111,35 @@ export function ContentStudioView() {
     };
   }, [selectedChapterId]);
 
+  // Load topics for Quick Question dialog when its chapter changes
+  useEffect(() => {
+    if (!quickQuestionOpen) return;
+    const effectiveChId = selectedChapterId || quickChapterId || allChapters[0]?.id || '';
+    if (effectiveChId && effectiveChId !== quickChapterId) {
+      setQuickChapterId(effectiveChId);
+    }
+    if (!effectiveChId) {
+      setQuickTopics([]);
+      return;
+    }
+    if (effectiveChId === selectedChapterId && chapterTopics.length > 0) {
+      setQuickTopics(chapterTopics);
+      return;
+    }
+    let cancelled = false;
+    void catalogService
+      .listTopics(effectiveChId, 'active', false)
+      .then((topics) => {
+        if (!cancelled) setQuickTopics(topics);
+      })
+      .catch(() => {
+        if (!cancelled) setQuickTopics([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [quickQuestionOpen, selectedChapterId, quickChapterId, allChapters, chapterTopics]);
+
   const [syncPreview, setSyncPreview] = useState<SdtfSyncResult | null>(null);
   const [resetIds, setResetIds] = useState<Set<string>>(new Set());
 
@@ -147,12 +191,6 @@ export function ContentStudioView() {
               chapter: activeChapter?.name ?? selectedChapterId,
             });
 
-  const insertTemplate = () => {
-    if (scope === 'library') setSourceText(t('studio.templates.newSubject'));
-    else if (scope === 'subject') setSourceText(t('studio.templates.newChapter'));
-    else setSourceText(t('studio.templates.addContent'));
-  };
-
   const handleLoadExistingForReplace = async () => {
     if (!selectedChapterId) return;
     try {
@@ -174,14 +212,43 @@ export function ContentStudioView() {
     }
   };
 
-  const handleImportSdtf = async () => {
+  const handleMoveChapter = async (
+    chapter: ChapterWithStats,
+    targetSubject: SubjectWithStats
+  ) => {
+    try {
+      const res = await catalogService.moveChapter(chapter.id, targetSubject.id, true);
+      if (res.moved) {
+        await refreshCatalog();
+        if (selectedChapterId === chapter.id) {
+          setSelectedSubjectId(targetSubject.id);
+        }
+        pushToast({
+          tone: 'success',
+          title: t('studio.view.chapterMovedTitle'),
+          description: t('studio.view.chapterMovedDesc', {
+            chapter: chapter.name,
+            subject: targetSubject.name,
+          }),
+        });
+      }
+    } catch (err) {
+      pushToast({
+        tone: 'danger',
+        title: t('studio.view.chapterMoveError'),
+        description: formatErrorWithI18n(err, t),
+      });
+    }
+  };
+
+  const handleImportSdtf = async (skipAutoNavigate = false): Promise<boolean> => {
     if (!sourceText.trim()) {
       pushToast({ tone: 'warning', title: t('studio.view.emptyInputWarning') });
-      return;
+      return false;
     }
     if (liveParsed.errors.length > 0) {
       pushToast({ tone: 'danger', title: t('studio.view.fixLiveErrors') });
-      return;
+      return false;
     }
 
     if (scope === 'chapter' && activeTab === 'replace' && selectedChapterId) {
@@ -201,7 +268,7 @@ export function ContentStudioView() {
               ? formatSdtfDiagnostic(preview.errors[0], t)
               : t('studio.view.syntaxErrorFallback'),
           });
-          return;
+          return false;
         }
         setSyncPreview(preview);
         setResetIds(new Set());
@@ -214,7 +281,7 @@ export function ContentStudioView() {
       } finally {
         setSaving(false);
       }
-      return;
+      return false;
     }
 
     setSaving(true);
@@ -235,7 +302,7 @@ export function ContentStudioView() {
             ? `${t('common.lineNumber', { line: firstErr.line })}: ${formatSdtfDiagnostic(firstErr, t)}`
             : undefined,
         });
-        return;
+        return false;
       }
 
       await refreshCatalog();
@@ -253,27 +320,73 @@ export function ContentStudioView() {
         }),
       });
 
+      setUnsavedGuard(null);
       setSourceText('');
-      if (result.created_chapters[0]) {
-        const targetSub = result.created_subjects[0] ?? selectedSubjectId;
-        navigate({
-          view: 'chapter',
-          subjectId: targetSub || null,
-          chapterId: result.created_chapters[0],
-        });
-      } else if (result.created_subjects[0]) {
-        navigate({ view: 'subject', subjectId: result.created_subjects[0] });
+      if (!skipAutoNavigate) {
+        if (result.created_chapters[0]) {
+          const targetSub = result.created_subjects[0] ?? selectedSubjectId;
+          navigate({
+            view: 'chapter',
+            subjectId: targetSub || null,
+            chapterId: result.created_chapters[0],
+          });
+        } else if (result.created_subjects[0]) {
+          navigate({ view: 'subject', subjectId: result.created_subjects[0] });
+        }
       }
+      return true;
     } catch (err) {
       pushToast({
         tone: 'danger',
         title: t('studio.view.saveError'),
         description: formatErrorWithI18n(err, t),
       });
+      return false;
     } finally {
       setSaving(false);
     }
   };
+
+  const handleImportRef = useRef(handleImportSdtf);
+  handleImportRef.current = handleImportSdtf;
+
+  const hasUnsavedContent = sourceText.trim().length > 0;
+
+  // Register global unsaved-changes guard for Quick Editor (manual save only)
+  useEffect(() => {
+    if (!hasUnsavedContent) {
+      setUnsavedGuard(null);
+      return;
+    }
+    setUnsavedGuard({
+      id: 'studio:quick-editor',
+      title: t('studio.external.unsavedTitle'),
+      description: t('studio.external.unsavedDescQuick'),
+      canSave: liveParsed.errors.length === 0 && activeTab !== 'replace',
+      onSave: () => handleImportRef.current(true),
+      onDiscard: () => setSourceText(''),
+    });
+    return () => {
+      setUnsavedGuard(null);
+    };
+  }, [activeTab, hasUnsavedContent, liveParsed.errors.length, setUnsavedGuard, t]);
+
+  // Ctrl+S manual save shortcut in Quick Editor (Arabic & English keyboard layouts)
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
+        matchesShortcutKey(event, 'KeyS', 's')
+      ) {
+        if (!hasUnsavedContent) return;
+        event.preventDefault();
+        void handleImportRef.current(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [hasUnsavedContent]);
 
   const handleConfirmReplaceSync = async () => {
     if (!selectedChapterId || !syncPreview) return;
@@ -324,85 +437,13 @@ export function ContentStudioView() {
     }
   };
 
-  const handleCreateSubjectManual = async (payload: {
-    name: string;
-    name_en: string;
-    code: string;
-    description: string;
-    color: string;
-    exam_date: string | null;
-  }): Promise<boolean> => {
-    setSaving(true);
-    try {
-      const created = await catalogService.createSubject(payload);
-      await refreshCatalog();
-      pushToast({
-        tone: 'success',
-        title: t('studio.view.subjectCreatedTitle', { name: created.name }),
-        description: t('studio.view.subjectCreatedDesc'),
-      });
-      navigate({ view: 'subject', subjectId: created.id });
-      return true;
-    } catch (err) {
-      pushToast({
-        tone: 'danger',
-        title: t('studio.view.subjectCreateError'),
-        description: formatErrorWithI18n(err, t),
-      });
-      return false;
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleCreateChapterManual = async (payload: {
-    name: string;
-    name_en: string;
-    num: number;
-    description: string;
-  }): Promise<boolean> => {
-    if (!selectedSubjectId) return false;
-    setSaving(true);
-    try {
-      const created = await catalogService.createChapter({
-        subject_id: selectedSubjectId,
-        ...payload,
-      });
-      await refreshCatalog();
-      await loadSubjectDetail(selectedSubjectId);
-      pushToast({
-        tone: 'success',
-        title: t('studio.view.chapterCreatedTitle', { name: created.name }),
-      });
-      navigate({
-        view: 'chapter',
-        subjectId: selectedSubjectId,
-        chapterId: created.id,
-      });
-      return true;
-    } catch (err) {
-      pushToast({
-        tone: 'danger',
-        title: t('studio.view.chapterCreateError'),
-        description: formatErrorWithI18n(err, t),
-      });
-      return false;
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const isSplitMode = activeTab === 'sdtf' || activeTab === 'replace';
+  const resolvedQuickChapter = useMemo(() => {
+    const cid = selectedChapterId || quickChapterId || allChapters[0]?.id || '';
+    return allChapters.find((c) => c.id === cid) ?? null;
+  }, [allChapters, quickChapterId, selectedChapterId]);
 
   return (
-    <div
-      className={cn(
-        'w-full',
-        isSplitMode
-          ? 'flex h-full min-h-0 flex-col gap-2.5 overflow-hidden px-3.5 py-2.5 sm:px-5'
-          : 'mx-auto max-w-6xl space-y-4 px-4 py-5 sm:px-6 lg:px-8'
-      )}
-    >
+    <div className="flex h-full min-h-0 w-full flex-col gap-2 overflow-hidden px-3.5 py-2 sm:px-5">
       <StudioContextPanel
         scope={scope}
         contextLabel={contextLabel}
@@ -427,104 +468,160 @@ export function ContentStudioView() {
         activeTab={activeTab}
         onTabChange={setActiveTab}
         onLoadExistingForReplace={() => void handleLoadExistingForReplace()}
-        onInsertTemplate={insertTemplate}
+        treeOpen={treeOpen}
+        onToggleTree={() => setTreeOpen((prev) => !prev)}
+        onOpenQuickQuestion={() => setQuickQuestionOpen(true)}
+        aiControls={
+          <AiBridgeBar
+            compact
+            mode={promptMode}
+            subjectId={selectedSubjectId || null}
+            chapterId={selectedChapterId || null}
+            topicId={selectedTopicId || null}
+            contextLabel={contextLabel}
+          />
+        }
       />
 
-      {/* Smart AI.md Bridge Bar — shown when in SDTF authoring/sync mode */}
-      {isSplitMode ? (
-        <AiBridgeBar
-          compact
-          mode={promptMode}
-          subjectId={selectedSubjectId || null}
-          chapterId={selectedChapterId || null}
-          topicId={selectedTopicId || null}
-          contextLabel={contextLabel}
-        />
-      ) : null}
+      {/* Main Studio Area: Optional Drag-and-Drop Library Tree + Full-Height Editor */}
+      <div className="flex min-h-0 flex-1 gap-2.5 overflow-hidden">
+        {treeOpen ? (
+          <StudioLibraryTree
+            subjects={subjects}
+            chaptersBySubject={chaptersBySubject}
+            selectedSubjectId={selectedSubjectId}
+            selectedChapterId={selectedChapterId}
+            onSelectRoot={() => {
+              setSelectedSubjectId('');
+              setSelectedChapterId('');
+              setSelectedTopicId('');
+              setActiveTab('sdtf');
+            }}
+            onSelectSubject={(subId) => {
+              setSelectedSubjectId(subId);
+              setSelectedChapterId('');
+              setSelectedTopicId('');
+              setActiveTab('sdtf');
+            }}
+            onSelectChapter={(subId, chId) => {
+              setSelectedSubjectId(subId);
+              setSelectedChapterId(chId);
+              setSelectedTopicId('');
+              setActiveTab('sdtf');
+            }}
+            onMoveChapter={handleMoveChapter}
+          />
+        ) : null}
 
-      {/* Main Adaptive Workspace Body */}
-      {isSplitMode ? (
-        <SdtfSplitStudio
-          fillHeight
-          value={sourceText}
-          onChange={setSourceText}
-          existingHashes={existingHashMap}
-          editorLabel={
-            activeTab === 'replace'
-              ? t('studio.view.editorLabelReplace')
-              : t('studio.view.editorLabelSplit')
-          }
-          placeholder={
-            scope === 'library'
-              ? t('studio.view.placeholderLibrary')
-              : scope === 'subject'
-                ? t('studio.view.placeholderSubject')
-                : t('studio.view.placeholderChapter')
-          }
-          footerActions={
-            <>
-              <div className="text-xs text-ink-secondary">
-                {liveParsed.errors.length > 0 ? (
-                  <span className="text-danger">
-                    {t('studio.view.blockingErrors', { count: liveParsed.errors.length })}
-                  </span>
-                ) : liveParsed.stats.total_questions > 0 ||
-                  liveParsed.subjects.length > 0 ||
-                  liveParsed.chapters.length > 0 ? (
-                  <span className="inline-flex items-center gap-1.5 text-success">
-                    <IconCheckCircle size={14} />
-                    {t('studio.view.readyToSave', {
-                      questions: liveParsed.stats.total_questions,
-                      topics: liveParsed.stats.topics,
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <SdtfSplitStudio
+            fillHeight
+            value={sourceText}
+            onChange={setSourceText}
+            existingHashes={existingHashMap}
+            editorLabel={
+              activeTab === 'replace'
+                ? t('studio.view.editorLabelReplace')
+                : t('studio.view.editorLabelSplit')
+            }
+            placeholder={
+              scope === 'library'
+                ? t('studio.view.placeholderLibrary')
+                : scope === 'subject'
+                  ? t('studio.view.placeholderSubject')
+                  : t('studio.view.placeholderChapter')
+            }
+            footerActions={
+              <>
+                <div className="text-xs text-ink-secondary">
+                  {liveParsed.errors.length > 0 ? (
+                    <span className="text-danger">
+                      {t('studio.view.blockingErrors', { count: liveParsed.errors.length })}
+                    </span>
+                  ) : liveParsed.stats.total_questions > 0 ||
+                    liveParsed.subjects.length > 0 ||
+                    liveParsed.chapters.length > 0 ? (
+                    <span className="inline-flex items-center gap-1.5 text-success">
+                      <IconCheckCircle size={13} />
+                      {t('studio.view.readyToSave', {
+                        questions: liveParsed.stats.total_questions,
+                        topics: liveParsed.stats.topics,
+                      })}
+                    </span>
+                  ) : (
+                    <span className="text-ink-muted">{t('studio.view.pasteHint')}</span>
+                  )}
+                </div>
+
+                <Button
+                  variant="primary"
+                  size="sm"
+                  leadingIcon={<IconSave size={14} />}
+                  disabled={saving || !sourceText.trim() || liveParsed.errors.length > 0}
+                  onClick={() => void handleImportSdtf()}
+                  className="h-7 px-3 text-xs"
+                >
+                  {saving
+                    ? t('studio.view.executing')
+                    : activeTab === 'replace'
+                      ? t('studio.view.saveReplaceBtn')
+                      : t('studio.view.saveToDbBtn')}
+                </Button>
+              </>
+            }
+          />
+        </div>
+      </div>
+
+      {/* Quick Single Question Modal (triggered from Top Bar '+' icon) */}
+      <DialogRoot open={quickQuestionOpen} onOpenChange={setQuickQuestionOpen}>
+        <DialogContent
+          title={t('studio.quickQuestion.title')}
+          description={t('studio.quickQuestion.subtitle')}
+          size="xl"
+        >
+          {resolvedQuickChapter ? (
+            <div className="space-y-3">
+              {!selectedChapterId && allChapters.length > 1 ? (
+                <div className="space-y-1">
+                  <label className="block text-xs font-medium text-ink-secondary">
+                    {t('studio.view.quickQuestionPickChapter')}
+                  </label>
+                  <Select
+                    ariaLabel={t('studio.view.quickQuestionPickChapter')}
+                    size="sm"
+                    value={resolvedQuickChapter.id}
+                    onChange={setQuickChapterId}
+                    className="w-full"
+                    options={allChapters.map((ch) => {
+                      const parentSub = subjects.find((s) => s.id === ch.subject_id);
+                      return {
+                        value: ch.id,
+                        label: parentSub ? `${parentSub.name} — ${ch.name}` : ch.name,
+                      };
                     })}
-                  </span>
-                ) : (
-                  <span className="text-ink-muted">{t('studio.view.pasteHint')}</span>
-                )}
-              </div>
+                  />
+                </div>
+              ) : null}
 
-              <Button
-                variant="primary"
-                size="md"
-                leadingIcon={<IconSave size={15} />}
-                disabled={saving || !sourceText.trim() || liveParsed.errors.length > 0}
-                onClick={() => void handleImportSdtf()}
-              >
-                {saving
-                  ? t('studio.view.executing')
-                  : activeTab === 'replace'
-                    ? t('studio.view.saveReplaceBtn')
-                    : t('studio.view.saveToDbBtn')}
-              </Button>
-            </>
-          }
-        />
-      ) : null}
-
-      {scope === 'library' && activeTab === 'manual' ? (
-        <ManualSubjectForm saving={saving} onSubmit={handleCreateSubjectManual} />
-      ) : null}
-
-      {scope === 'subject' && activeTab === 'manual' ? (
-        <ManualChapterForm
-          subjectName={activeSubject?.name ?? ''}
-          defaultNum={subjectChapters.length + 1}
-          saving={saving}
-          onSubmit={handleCreateChapterManual}
-        />
-      ) : null}
-
-      {scope === 'chapter' &&
-      activeTab === 'quick_question' &&
-      selectedSubjectId &&
-      selectedChapterId ? (
-        <QuickQuestionForm
-          subjectId={selectedSubjectId}
-          chapterId={selectedChapterId}
-          topics={chapterTopics}
-          defaultTopicId={selectedTopicId || null}
-        />
-      ) : null}
+              <QuickQuestionForm
+                subjectId={resolvedQuickChapter.subject_id}
+                chapterId={resolvedQuickChapter.id}
+                topics={quickTopics}
+                defaultTopicId={selectedChapterId ? selectedTopicId || null : null}
+                embedded
+                onCreated={() => {
+                  setQuickQuestionOpen(false);
+                }}
+              />
+            </div>
+          ) : (
+            <p className="py-6 text-center text-sm text-ink-muted">
+              {t('studio.view.quickQuestionNoChapters')}
+            </p>
+          )}
+        </DialogContent>
+      </DialogRoot>
 
       {/* Replace Smart Sync Confirmation Dialog */}
       <DialogRoot

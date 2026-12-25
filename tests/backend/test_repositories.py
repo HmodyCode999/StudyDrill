@@ -268,3 +268,95 @@ def test_backup_repo_json_snapshot_restore_and_hot_sqlite_backup(
     pruned = backup.prune_snapshots(keep_latest=1)
     assert pruned == len(all_snaps) - 1
     assert len(backup.list_snapshots()) == 1
+
+
+def test_ending_streak_banks_only_finished_streaks_and_mock_trailing_runs(
+    repos: dict[str, object],
+) -> None:
+    progress: ProgressRepository = repos["progress"]  # type: ignore[assignment]
+
+    # Initially zero banked streak
+    analytics0 = progress.get_study_analytics()
+    assert analytics0["best_session_streak"] == 0
+    assert analytics0["last_session_streak"] == 0
+    assert analytics0["best_session_streak_tier"] == 0
+    assert analytics0["session_streak_tiers"] == {"10": 0, "15": 0, "20": 0}
+
+    # Finishing under 10 (e.g., 1 or 5) never pollutes best_session_streak or banks any vault tier
+    res_low = progress.record_session_ending_streak(5, scope_key="chapter:bd1")
+    assert res_low["best_streak"] == 0
+    assert res_low["tier_counts"] == {"10": 0, "15": 0, "20": 0}
+
+    # Finishing chapter bd1 holding a 12-question streak banks ONE 10+ flame
+    res0 = progress.record_session_ending_streak(12, scope_key="chapter:bd1")
+    assert res0["best_streak"] == 12
+    assert res0["best_tier"] == 2
+    assert res0["tier_counts"] == {"10": 1, "15": 0, "20": 0}
+
+    # Anti-farming: repeating the SAME chapter bd1 with 13 does NOT double-count 10+
+    res_farm = progress.record_session_ending_streak(13, scope_key="chapter:bd1")
+    assert res_farm["best_streak"] == 13
+    assert res_farm["tier_counts"] == {"10": 1, "15": 0, "20": 0}
+
+    # Upgrading the SAME chapter bd1 to 16 moves bd1's flame from 10+ up to 15+ (only highest tier per chapter!)
+    res_upgrade = progress.record_session_ending_streak(16, scope_key="chapter:bd1")
+    assert res_upgrade["best_streak"] == 16
+    assert res_upgrade["best_tier"] == 3
+    assert res_upgrade["tier_counts"] == {"10": 0, "15": 1, "20": 0}
+
+    # Finishing a DIFFERENT chapter bd2 with 11 adds a separate 10+ flame
+    res_ch2 = progress.record_session_ending_streak(11, scope_key="chapter:bd2")
+    assert res_ch2["best_streak"] == 16
+    assert res_ch2["tier_counts"] == {"10": 1, "15": 1, "20": 0}
+
+    # Losing a big streak mid-session and finishing on 0 never removes earned chapter bests or banks anything
+    res2 = progress.record_session_ending_streak(0, scope_key="chapter:bd1")
+    assert res2["last_streak"] == 0
+    assert res2["best_streak"] == 16
+    assert res2["tier_counts"] == {"10": 1, "15": 1, "20": 0}
+
+    # Submitting a mock exam whose last question is wrong banks 0 (even if earlier questions were right)
+    progress.save_mock_exam(
+        subject_id="bigdata",
+        chapter_ids=["bd3"],
+        total_questions=4,
+        correct_count=3,
+        duration_sec=600,
+        elapsed_sec=120,
+        results=[
+            {"question_id": "q1", "is_correct": True, "skipped": False},
+            {"question_id": "q2", "is_correct": True, "skipped": False},
+            {"question_id": "q3", "is_correct": True, "skipped": False},
+            {"question_id": "q4", "is_correct": False, "skipped": False},
+        ],
+        topic_breakdown={},
+        title="Mock Broken At End",
+    )
+    analytics_broken = progress.get_study_analytics()
+    assert analytics_broken["last_session_streak"] == 0
+    assert analytics_broken["best_session_streak"] == 16
+    assert analytics_broken["session_streak_tiers"] == {"10": 1, "15": 1, "20": 0}
+
+    # Submitting a mock exam on bd3 finishing on 20 consecutive right answers banks a 20+ Legendary flame
+    progress.save_mock_exam(
+        subject_id="bigdata",
+        chapter_ids=["bd3"],
+        total_questions=21,
+        correct_count=20,
+        duration_sec=600,
+        elapsed_sec=300,
+        results=[
+            {"question_id": "q0", "is_correct": False, "skipped": False},
+            *[
+                {"question_id": f"q{i}", "is_correct": True, "skipped": False}
+                for i in range(1, 21)
+            ],
+        ],
+        topic_breakdown={},
+        title="Mock Legendary Finish",
+    )
+    analytics_legend = progress.get_study_analytics()
+    assert analytics_legend["last_session_streak"] == 20
+    assert analytics_legend["best_session_streak"] == 20
+    assert analytics_legend["best_session_streak_tier"] == 4
+    assert analytics_legend["session_streak_tiers"] == {"10": 1, "15": 1, "20": 1}

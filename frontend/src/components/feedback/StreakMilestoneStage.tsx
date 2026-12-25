@@ -21,52 +21,63 @@ interface SparkDot {
 }
 
 const TIER1_SPARKS: SparkDot[] = [
-  { x: -64, y: -26, size: 6, color: '#34D399', delayMs: 40 },
-  { x: 66, y: -30, size: 6, color: '#5EEAD4', delayMs: 60 },
-  { x: -46, y: -56, size: 5, color: '#A7F3D0', delayMs: 90 },
-  { x: 44, y: -60, size: 5, color: '#10B981', delayMs: 70 },
-  { x: -82, y: 10, size: 4, color: '#5EEAD4', delayMs: 110 },
-  { x: 84, y: 12, size: 4, color: '#34D399', delayMs: 120 },
-  { x: 0, y: -72, size: 6, color: '#CCFBF1', delayMs: 50 },
-  { x: -24, y: -66, size: 4, color: '#34D399', delayMs: 130 },
-  { x: 26, y: -66, size: 4, color: '#5EEAD4', delayMs: 140 },
+  { x: -64, y: -26, size: 6, color: '#FB923C', delayMs: 40 },
+  { x: 66, y: -30, size: 6, color: '#FDBA74', delayMs: 60 },
+  { x: -46, y: -56, size: 5, color: '#F59E0B', delayMs: 90 },
+  { x: 44, y: -60, size: 5, color: '#EA580C', delayMs: 70 },
+  { x: -82, y: 10, size: 4, color: '#FDBA74', delayMs: 110 },
+  { x: 84, y: 12, size: 4, color: '#FB923C', delayMs: 120 },
+  { x: 0, y: -72, size: 6, color: '#FEF3C7', delayMs: 50 },
 ];
 
 const TIER2_SPARKS: SparkDot[] = [
   ...TIER1_SPARKS,
   { x: -102, y: -16, size: 7, color: '#FCD34D', delayMs: 30 },
-  { x: 102, y: -20, size: 7, color: '#FBBF24', delayMs: 50 },
+  { x: 102, y: -20, size: 7, color: '#F97316', delayMs: 50 },
   { x: -72, y: -64, size: 6, color: '#FDE047', delayMs: 80 },
-  { x: 74, y: -66, size: 6, color: '#F59E0B', delayMs: 100 },
+  { x: 74, y: -66, size: 6, color: '#EA580C', delayMs: 100 },
   { x: -116, y: 18, size: 5, color: '#FCD34D', delayMs: 140 },
-  { x: 116, y: 18, size: 5, color: '#5EEAD4', delayMs: 150 },
+  { x: 116, y: 18, size: 5, color: '#FB923C', delayMs: 150 },
 ];
 
 const TIER3_SPARKS: SparkDot[] = [
-  ...TIER2_SPARKS,
-  { x: -140, y: -40, size: 8, color: '#FB923C', delayMs: 20 },
-  { x: 142, y: -42, size: 8, color: '#FDE047', delayMs: 35 },
-  { x: -124, y: -76, size: 7, color: '#99F6E4', delayMs: 75 },
-  { x: 124, y: -78, size: 7, color: '#F97316', delayMs: 90 },
-  { x: 0, y: -102, size: 9, color: '#FFFFFF', delayMs: 25 },
-  { x: -50, y: -94, size: 6, color: '#FDE047', delayMs: 115 },
-  { x: 52, y: -94, size: 6, color: '#FB923C', delayMs: 125 },
-  { x: -146, y: 14, size: 6, color: '#FBBF24', delayMs: 145 },
-  { x: 146, y: 14, size: 6, color: '#34D399', delayMs: 155 },
+  { x: -74, y: -30, size: 7, color: '#34D399', delayMs: 30 },
+  { x: 76, y: -34, size: 7, color: '#FBBF24', delayMs: 45 },
+  { x: -52, y: -64, size: 6, color: '#6EE7B7', delayMs: 70 },
+  { x: 54, y: -68, size: 6, color: '#F59E0B', delayMs: 85 },
+  { x: -110, y: -12, size: 6, color: '#10B981', delayMs: 60 },
+  { x: 112, y: -14, size: 6, color: '#FDE047', delayMs: 95 },
+  { x: 0, y: -86, size: 8, color: '#A7F3D0', delayMs: 35 },
+  { x: -124, y: 20, size: 5, color: '#34D399', delayMs: 130 },
+  { x: 124, y: 20, size: 5, color: '#FCD34D', delayMs: 145 },
+];
+
+const TIER4_SPARKS: SparkDot[] = [
+  ...TIER3_SPARKS,
+  { x: -146, y: -42, size: 8, color: '#FCD34D', delayMs: 20 },
+  { x: 148, y: -44, size: 8, color: '#34D399', delayMs: 35 },
+  { x: -130, y: -80, size: 7, color: '#6EE7B7', delayMs: 75 },
+  { x: 130, y: -82, size: 7, color: '#F59E0B', delayMs: 90 },
+  { x: 0, y: -108, size: 9, color: '#FEF9C3', delayMs: 25 },
+  { x: -56, y: -98, size: 7, color: '#FDE047', delayMs: 115 },
+  { x: 58, y: -98, size: 7, color: '#10B981', delayMs: 125 },
+  { x: -152, y: 16, size: 6, color: '#FBBF24', delayMs: 145 },
+  { x: 152, y: 16, size: 6, color: '#34D399', delayMs: 155 },
 ];
 
 const HOLD_MS: Record<Exclude<StreakTier, 0>, number> = {
-  1: 1750,
-  2: 2150,
-  3: 2550,
+  1: 1700,
+  2: 2050,
+  3: 2350,
+  4: 2700,
 };
 
 const LEAVE_MS = 280;
 
 /**
- * High-craft, 3-tier non-blocking Streak Milestone Celebration Stage.
- * Uses a sculpted floating pill crest with a frame-breaking 3-layer StudyDrill SVG flame,
- * concentric shockwaves, radiant solar corona (Tier 2 & 3), and theme-aware surfaces.
+ * High-craft, 4-tier non-blocking Streak Milestone Celebration Stage (5 / 10 / 15 / 20+).
+ * Uses a sculpted floating pill crest with the 5-layer StudyDrill vector flame,
+ * concentric shockwaves, radiant corona, and theme-aware surfaces.
  */
 export function StreakMilestoneStage({
   triggerKey,
@@ -112,18 +123,27 @@ export function StreakMilestoneStage({
   if (!active) return null;
 
   const { tier } = active;
-  const sparks = tier === 3 ? TIER3_SPARKS : tier === 2 ? TIER2_SPARKS : TIER1_SPARKS;
-  const flameHeight = tier === 3 ? 112 : tier === 2 ? 88 : 66;
+  const sparks =
+    tier === 4
+      ? TIER4_SPARKS
+      : tier === 3
+        ? TIER3_SPARKS
+        : tier === 2
+          ? TIER2_SPARKS
+          : TIER1_SPARKS;
+  const flameHeight = tier === 4 ? 118 : tier === 3 ? 98 : tier === 2 ? 84 : 68;
   const holdStyle = {
     '--sd-ms-hold': `${HOLD_MS[tier]}ms`,
   } as CSSProperties;
 
   const tierTitle =
-    tier === 3
-      ? t('session.streakTier3Tag')
-      : tier === 2
-        ? t('session.streakTier2Tag')
-        : t('session.streakTier1Tag');
+    tier === 4
+      ? t('session.streakTier4Tag')
+      : tier === 3
+        ? t('session.streakTier3Tag')
+        : tier === 2
+          ? t('session.streakTier2Tag')
+          : t('session.streakTier1Tag');
 
   return (
     <div
@@ -137,68 +157,46 @@ export function StreakMilestoneStage({
         leaving && 'is-leaving'
       )}
     >
-      {/* Ambient top-screen luminous wash */}
-      <span
-        aria-hidden="true"
-        className={cn(
-          'sd-ms-ambient-wash',
-          tier === 1 && 'sd-ms-ambient-wash--t1',
-          tier === 2 && 'sd-ms-ambient-wash--t2',
-          tier === 3 && 'sd-ms-ambient-wash--t3'
-        )}
-      />
+      <span aria-hidden="true" className={cn('sd-ms-ambient-wash', `sd-ms-ambient-wash--t${tier}`)} />
 
-      {/* Sculpted Pill Crest with Frame-Breaking Living Flame */}
       <div
         className={cn(
           'sd-ms-crest relative flex items-center gap-4 overflow-visible rounded-full border',
           tier === 1 && 'sd-ms-crest--t1 py-2 ps-5 pe-6',
-          tier === 2 && 'sd-ms-crest--t2 py-2.5 ps-6 pe-8',
-          tier === 3 && 'sd-ms-crest--t3 py-3 ps-7 pe-9'
+          tier === 2 && 'sd-ms-crest--t2 py-2.5 ps-6 pe-7',
+          tier === 3 && 'sd-ms-crest--t3 py-2.5 ps-6 pe-8',
+          tier === 4 && 'sd-ms-crest--t4 py-3 ps-7 pe-9'
         )}
       >
-        {/* Radiant rotating solar corona behind flame (Tier 2 & 3) */}
         {tier >= 2 ? (
           <span
             aria-hidden="true"
-            className={cn(
-              'sd-ms-corona',
-              tier === 3 ? 'sd-ms-corona--t3' : 'sd-ms-corona--t2'
-            )}
+            className={cn('sd-ms-corona', `sd-ms-corona--t${tier}`)}
           />
         ) : null}
 
-        {/* Frame-Breaking Flame Chamber */}
         <div
           className={cn(
             'relative flex shrink-0 items-center justify-center',
             tier === 1 && '-my-5 h-14 w-12',
-            tier === 2 && '-my-7 h-16 w-14',
-            tier === 3 && '-my-9 h-20 w-16'
+            tier === 2 && '-my-6 h-16 w-14',
+            tier === 3 && '-my-8 h-18 w-16',
+            tier === 4 && '-my-10 h-22 w-18'
           )}
         >
-          <span
-            aria-hidden="true"
-            className={cn(
-              'sd-ms-halo',
-              tier === 1 && 'sd-ms-halo--t1',
-              tier === 2 && 'sd-ms-halo--t2',
-              tier === 3 && 'sd-ms-halo--t3'
-            )}
-          />
+          <span aria-hidden="true" className={cn('sd-ms-halo', `sd-ms-halo--t${tier}`)} />
           <span aria-hidden="true" className={cn('sd-ms-ring sd-ms-ring-1', `sd-ms-ring--t${tier}`)} />
           {tier >= 2 ? (
             <span aria-hidden="true" className={cn('sd-ms-ring sd-ms-ring-2', `sd-ms-ring--t${tier}`)} />
           ) : null}
           {tier >= 3 ? (
-            <span aria-hidden="true" className="sd-ms-ring sd-ms-ring-3 sd-ms-ring--t3" />
+            <span aria-hidden="true" className={cn('sd-ms-ring sd-ms-ring-3', `sd-ms-ring--t${tier}`)} />
           ) : null}
 
           <span className="sd-ms-flame-ignite relative z-10 -translate-y-1.5">
             <StudyDrillFlame height={flameHeight} tier={tier} live showEmbers />
           </span>
 
-          {/* Radial velocity sparks */}
           <span aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-visible">
             {sparks.map((sp, idx) => {
               const style = {
@@ -215,15 +213,15 @@ export function StreakMilestoneStage({
           </span>
         </div>
 
-        {/* Clean Directional Numeral + Label + Tier Pill */}
         <div className="relative z-10 flex items-center gap-3">
           <span
             dir="ltr"
             className={cn(
               'sd-ms-count font-black leading-none tabular-nums',
               tier === 1 && 'sd-ms-count--t1 text-[34px]',
-              tier === 2 && 'sd-ms-count--t2 text-[44px]',
-              tier === 3 && 'sd-ms-count--t3 text-[52px]'
+              tier === 2 && 'sd-ms-count--t2 text-[42px]',
+              tier === 3 && 'sd-ms-count--t3 text-[46px]',
+              tier === 4 && 'sd-ms-count--t4 text-[54px]'
             )}
           >
             {active.streak}
@@ -234,7 +232,7 @@ export function StreakMilestoneStage({
               className={cn(
                 'font-extrabold leading-tight',
                 tier === 1 ? 'sd-ms-headline--t1 text-base' : 'text-lg text-white',
-                tier === 3 && 'text-xl'
+                tier === 4 && 'text-xl'
               )}
             >
               {t('session.streakInRowLabel')}
@@ -244,7 +242,8 @@ export function StreakMilestoneStage({
                 'text-xs font-bold leading-tight',
                 tier === 1 && 'sd-ms-sub--t1',
                 tier === 2 && 'text-amber-200/95',
-                tier === 3 && 'text-amber-100'
+                tier === 3 && 'text-emerald-200',
+                tier === 4 && 'text-amber-200'
               )}
             >
               {tierTitle}
@@ -252,7 +251,6 @@ export function StreakMilestoneStage({
           </div>
         </div>
 
-        {/* Slim receding energy timer along bottom pill edge */}
         {!sticky ? (
           <span aria-hidden="true" className="sd-ms-progress-track">
             <span

@@ -8,6 +8,7 @@ export interface AppProps {
 }
 
 const REPLAY_SPLASH_MS = 2600;
+const REPLAY_HERALDIC_SPLASH_MS = 4200;
 const REPLAY_LEAVE_MS = 320;
 
 export function App({ minSplashMs }: AppProps = {}) {
@@ -21,22 +22,27 @@ export function App({ minSplashMs }: AppProps = {}) {
   } = useAppBootstrap(minSplashMs !== undefined ? { minSplashMs } : undefined);
 
   const splashReplayNonce = useUIStore((s) => s.splashReplayNonce);
+  const heraldicThemeEnabled = useUIStore((s) => s.heraldicThemeEnabled);
+  const replayDurationMs = heraldicThemeEnabled ? REPLAY_HERALDIC_SPLASH_MS : REPLAY_SPLASH_MS;
   const [replayVisible, setReplayVisible] = useState(false);
   const [replayLeaving, setReplayLeaving] = useState(false);
 
   useEffect(() => {
     if (splashReplayNonce <= 0) return;
+    const duration = useUIStore.getState().heraldicThemeEnabled
+      ? REPLAY_HERALDIC_SPLASH_MS
+      : REPLAY_SPLASH_MS;
     setReplayVisible(true);
     setReplayLeaving(false);
 
     const leaveTimer = window.setTimeout(() => {
       setReplayLeaving(true);
-    }, REPLAY_SPLASH_MS);
+    }, duration);
 
     const hideTimer = window.setTimeout(() => {
       setReplayVisible(false);
       setReplayLeaving(false);
-    }, REPLAY_SPLASH_MS + REPLAY_LEAVE_MS);
+    }, duration + REPLAY_LEAVE_MS);
 
     return () => {
       window.clearTimeout(leaveTimer);
@@ -69,7 +75,7 @@ export function App({ minSplashMs }: AppProps = {}) {
       {replayVisible ? (
         <BootSplash
           stage="ready"
-          durationMs={REPLAY_SPLASH_MS}
+          durationMs={replayDurationMs}
           leaving={replayLeaving}
           onSkip={handleSkipReplay}
         />

@@ -1,7 +1,7 @@
 import type { HTMLAttributes, ReactNode } from 'react';
 import { cn } from '@/engine/theme';
 
-export type BadgeTone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger';
+export type BadgeTone = 'neutral' | 'accent' | 'info' | 'success' | 'warning' | 'danger';
 
 export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
   tone?: BadgeTone;
@@ -11,6 +11,7 @@ export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
 const BADGE_TONES: Record<BadgeTone, string> = {
   neutral: 'bg-surface-subtle text-ink-secondary',
   accent: 'bg-accent/14 text-accent',
+  info: 'bg-info/14 text-info',
   success: 'bg-success/14 text-success',
   warning: 'bg-warning/16 text-warning',
   danger: 'bg-danger/14 text-danger',

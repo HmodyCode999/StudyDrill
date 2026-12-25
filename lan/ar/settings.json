@@ -20,8 +20,22 @@
     "themeDesc": "داكن، فاتح، أو ورقي.",
     "languageTitle": "اللغة",
     "languageDesc": "العربية أو English.",
+    "groupAiDefaults": "إعدادات برومبت الذكاء الاصطناعي",
+    "aiExamLangTitle": "لغة الأسئلة الافتراضية",
+    "aiExamLangDesc": "اللغة الثابتة لنصوص الأسئلة والاختيارات عند نسخ برومبت AI السريع.",
+    "aiExplainLangTitle": "لغة الشرح والتبسيط الافتراضية",
+    "aiExplainLangDesc": "اللغة الثابتة للردود المخصصة والشرح بدون الاعتماد على لغة الواجهة.",
     "groupExperience": "أخرى",
     "keyboardHintsTitle": "تلميحات الاختصارات",
-    "keyboardHintsDesc": "إظهار مفاتيح الاختصارات بجانب الأزرار."
+    "keyboardHintsDesc": "إظهار مفاتيح الاختصارات بجانب الأزرار.",
+    "fileAssocTitle": "ربط ملفات .sdtf بالنظام",
+    "fileAssocDesc": "فتح ملفات .sdtf مباشرة في StudyDrill عند النقر المزدوج مع الأيقونة المخصصة.",
+    "fileAssocRegistered": "مرتبط بالنظام",
+    "fileAssocNotRegistered": "غير مرتبط",
+    "fileAssocRegisterBtn": "ربط الآن",
+    "fileAssocRefreshBtn": "تحديث الربط والأيقونة",
+    "fileAssocSuccessTitle": "تم ربط ملفات .sdtf بـ StudyDrill",
+    "fileAssocSuccessDesc": "ستظهر ملفات .sdtf بالأيقونة الجديدة وتُفتح مباشرة عند النقر المزدوج.",
+    "fileAssocErrorTitle": "تعذر تسجيل ربط ملفات .sdtf"
   }
 }

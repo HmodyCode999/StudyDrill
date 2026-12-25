@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { DragonFlag } from '@/components/brand';
 import {
   Badge,
   BidiText,
@@ -16,7 +17,6 @@ import {
   PopoverContent,
   PopoverRoot,
   PopoverTrigger,
-  StatusDot,
   SubjectGlyph,
 } from '@/components/primitives';
 import { useI18n } from '@/engine/i18n';
@@ -64,11 +64,12 @@ export function SidebarRail({
   const togglePinSubject = useUIStore((s) => s.togglePinSubject);
   const pinnedChapterIds = useUIStore((s) => s.pinnedChapterIds);
   const togglePinChapter = useUIStore((s) => s.togglePinChapter);
+  const heraldicThemeEnabled = useUIStore((s) => s.heraldicThemeEnabled);
+  const visualEffectsEnabled = useUIStore((s) => s.visualEffectsEnabled);
 
   const subjects = useCatalogStore((s) => s.subjects);
   const chaptersBySubject = useCatalogStore((s) => s.chaptersBySubject);
   const health = useCatalogStore((s) => s.health);
-  const syncStatus = useCatalogStore((s) => s.syncStatus);
   const archivedItems = useCatalogStore((s) => s.archivedItems);
   const trashedItems = useCatalogStore((s) => s.trashedItems);
 
@@ -83,21 +84,6 @@ export function SidebarRail({
     () => countLifecycle(archivedItems, trashedItems),
     [archivedItems, trashedItems]
   );
-
-  const appVersion = health?.app_version ?? '3.0.0';
-  const dbDotTone =
-    syncStatus === 'error'
-      ? 'danger'
-      : syncStatus === 'pending'
-        ? 'warning'
-        : 'success';
-
-  const dbStatusLabel =
-    syncStatus === 'error'
-      ? t('layout.sidebar.dbStatusError')
-      : syncStatus === 'pending'
-        ? t('layout.sidebar.dbStatusPending')
-        : t('layout.sidebar.dbStatusSaved');
 
   return (
     <div className="flex h-full flex-col bg-surface-subtle text-ink">
@@ -278,6 +264,30 @@ export function SidebarRail({
         ) : null}
       </nav>
 
+      {/* Easter-Egg Waving Flag: rises cleanly from behind the bottom utility divider when lit */}
+      {!collapsed ? (
+        <div
+          data-testid="sidebar-heraldic-flag"
+          data-heraldic-active={heraldicThemeEnabled ? 'true' : 'false'}
+          dir="ltr"
+          aria-hidden="true"
+          className={cn(
+            'sd-sidebar-flag-dock pointer-events-none shrink-0 overflow-hidden px-3 select-none',
+            heraldicThemeEnabled ? 'is-raised' : 'is-lowered'
+          )}
+        >
+          <div className="sd-sidebar-flag-riser flex items-end justify-start pt-1">
+            <DragonFlag
+              height={76}
+              animated={visualEffectsEnabled && heraldicThemeEnabled}
+              initialWind="breeze"
+              interactive={false}
+              className="sd-sidebar-flag-svg"
+            />
+          </div>
+        </div>
+      ) : null}
+
       {/* Bottom Docked Utilities: Archive, Backups & Help */}
       <div
         data-testid="sidebar-bottom-utilities"
@@ -318,6 +328,31 @@ export function SidebarRail({
 
         <button
           type="button"
+          onClick={() => navigate({ view: 'help' })}
+          aria-current={route.view === 'help' ? 'page' : undefined}
+          title={t('layout.sidebar.helpGuide')}
+          className={cn(
+            'flex w-full cursor-pointer items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-start text-sm font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-accent',
+            collapsed && 'justify-center px-0',
+            route.view === 'help'
+              ? 'bg-accent/14 font-semibold text-ink'
+              : 'text-ink-secondary hover:bg-surface-card hover:text-ink'
+          )}
+        >
+          <IconQuestion
+            size={18}
+            className={route.view === 'help' ? 'text-accent' : 'text-ink-muted'}
+          />
+          {!collapsed ? (
+            <span className="flex-1 truncate">{t('layout.sidebar.helpGuide')}</span>
+          ) : null}
+        </button>
+      </div>
+
+      {/* Bottom Docked Settings Trigger */}
+      <div className="shrink-0 border-t border-hairline px-2.5 py-2">
+        <button
+          type="button"
           onClick={() => navigate({ view: 'settings', settingsTab: 'general' })}
           aria-current={
             route.view === 'settings' || route.view === 'backups' ? 'page' : undefined
@@ -343,53 +378,6 @@ export function SidebarRail({
             <span className="flex-1 truncate">{t('layout.sidebar.settings')}</span>
           ) : null}
         </button>
-
-        <button
-          type="button"
-          onClick={() => navigate({ view: 'help' })}
-          aria-current={route.view === 'help' ? 'page' : undefined}
-          title={t('layout.sidebar.helpGuide')}
-          className={cn(
-            'flex w-full cursor-pointer items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-start text-sm font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-accent',
-            collapsed && 'justify-center px-0',
-            route.view === 'help'
-              ? 'bg-accent/14 font-semibold text-ink'
-              : 'text-ink-secondary hover:bg-surface-card hover:text-ink'
-          )}
-        >
-          <IconQuestion
-            size={18}
-            className={route.view === 'help' ? 'text-accent' : 'text-ink-muted'}
-          />
-          {!collapsed ? (
-            <span className="flex-1 truncate">{t('layout.sidebar.helpGuide')}</span>
-          ) : null}
-        </button>
-      </div>
-
-      {/* Quiet Version & Saved Status Footer */}
-      <div className="shrink-0 border-t border-hairline px-3 py-2.5">
-        {collapsed ? (
-          <div
-            className="flex flex-col items-center justify-center gap-1"
-            title={`StudyDrill v${appVersion} — ${dbStatusLabel}`}
-          >
-            <StatusDot tone={dbDotTone} />
-            <span dir="ltr" className="font-mono text-[10px] text-ink-muted">
-              v{appVersion.split('.')[0]}
-            </span>
-          </div>
-        ) : (
-          <div className="flex items-center justify-between gap-2 px-1.5 py-0.5">
-            <span className="flex min-w-0 items-center gap-2 text-xs text-ink-secondary">
-              <StatusDot tone={dbDotTone} />
-              <span className="truncate">{dbStatusLabel}</span>
-            </span>
-            <span dir="ltr" className="shrink-0 font-mono text-xs text-ink-muted">
-              v{appVersion}
-            </span>
-          </div>
-        )}
       </div>
     </div>
   );

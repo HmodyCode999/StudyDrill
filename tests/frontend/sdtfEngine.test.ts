@@ -28,9 +28,23 @@ interface GoldenCase {
     questions?: Array<Record<string, unknown>>;
     questions_count?: number;
     error_codes?: string[];
-    errors?: Array<{ code: string; line: number }>;
+    errors?: Array<{
+      code: string;
+      line: number;
+      column?: number;
+      end_column?: number;
+      category?: string;
+      offending_text?: string;
+    }>;
     warning_codes?: string[];
-    warnings?: Array<{ code: string; line: number }>;
+    warnings?: Array<{
+      code: string;
+      line: number;
+      column?: number;
+      end_column?: number;
+      category?: string;
+      offending_text?: string;
+    }>;
   };
 }
 
@@ -133,8 +147,15 @@ describe('SDTF v1 Live Frontend Engine — Golden Fixture 100% Parity', () => {
     if (expected.errors) {
       expect(result.errors).toHaveLength(expected.errors.length);
       expected.errors.forEach((wantErr, idx) => {
-        expect(result.errors[idx]!.code).toBe(wantErr.code);
-        expect(result.errors[idx]!.line).toBe(wantErr.line);
+        const gotErr = result.errors[idx]!;
+        expect(gotErr.code).toBe(wantErr.code);
+        expect(gotErr.line).toBe(wantErr.line);
+        if (wantErr.column !== undefined) expect(gotErr.column).toBe(wantErr.column);
+        if (wantErr.end_column !== undefined) expect(gotErr.endColumn).toBe(wantErr.end_column);
+        if (wantErr.category !== undefined) expect(gotErr.category).toBe(wantErr.category);
+        if (wantErr.offending_text !== undefined) {
+          expect(gotErr.offendingText).toBe(wantErr.offending_text);
+        }
       });
     }
 
@@ -145,8 +166,15 @@ describe('SDTF v1 Live Frontend Engine — Golden Fixture 100% Parity', () => {
     if (expected.warnings) {
       expect(result.warnings).toHaveLength(expected.warnings.length);
       expected.warnings.forEach((wantWarn, idx) => {
-        expect(result.warnings[idx]!.code).toBe(wantWarn.code);
-        expect(result.warnings[idx]!.line).toBe(wantWarn.line);
+        const gotWarn = result.warnings[idx]!;
+        expect(gotWarn.code).toBe(wantWarn.code);
+        expect(gotWarn.line).toBe(wantWarn.line);
+        if (wantWarn.column !== undefined) expect(gotWarn.column).toBe(wantWarn.column);
+        if (wantWarn.end_column !== undefined) expect(gotWarn.endColumn).toBe(wantWarn.end_column);
+        if (wantWarn.category !== undefined) expect(gotWarn.category).toBe(wantWarn.category);
+        if (wantWarn.offending_text !== undefined) {
+          expect(gotWarn.offendingText).toBe(wantWarn.offending_text);
+        }
       });
     }
   });

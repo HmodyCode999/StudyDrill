@@ -6,6 +6,7 @@ export interface TabItem<T extends string> {
   id: T;
   label: string;
   icon?: ReactNode;
+  alertCount?: number;
 }
 
 export interface TabsProps<T extends string> {
@@ -66,6 +67,14 @@ export function Tabs<T extends string>({ items, value, onChange, ariaLabel, clas
           >
             {item.icon}
             <span>{item.label}</span>
+            {item.alertCount && item.alertCount > 0 ? (
+              <span
+                aria-label={`${item.alertCount}`}
+                className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-bold tabular-nums text-white"
+              >
+                {item.alertCount}
+              </span>
+            ) : null}
           </button>
         );
       })}

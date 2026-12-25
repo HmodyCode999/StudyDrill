@@ -11,6 +11,7 @@
   },
   "common": {
     "cancel": "Cancel",
+    "done": "Done",
     "save": "Save",
     "saving": "Saving...",
     "saveChanges": "Save changes",

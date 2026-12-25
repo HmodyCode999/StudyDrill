@@ -22,6 +22,7 @@
   --color-success: hsl(var(--success));
   --color-warning: hsl(var(--warning));
   --color-danger: hsl(var(--danger));
+  --color-info: hsl(var(--info));
 
   --font-sans: 'IBM Plex Sans Arabic', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   /* IBM Plex Arabic before system mono so any Arabic text inside .font-mono preserves legibility */
@@ -195,4 +196,174 @@
     transparent 0 3px,
     hsl(var(--canvas) / 0.55) 3px 5px
   );
+}
+
+/* SDTF IDE syntax highlighting & synchronized transparent-textarea typography */
+.sd-sdtf-surface {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 24px;
+  tab-size: 2;
+  letter-spacing: normal;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
+.sd-sdtf-textarea {
+  color: transparent;
+  caret-color: hsl(var(--accent));
+  background: transparent;
+}
+
+.sd-sdtf-textarea::selection {
+  background: hsl(var(--accent) / 0.28);
+  color: transparent;
+}
+
+.sd-sdtf-line-error {
+  background-color: hsl(var(--danger) / 0.1);
+}
+
+.sd-sdtf-line-warning {
+  background-color: hsl(var(--warning) / 0.08);
+}
+
+.sd-sdtf-line-active {
+  background-color: hsl(var(--accent) / 0.07);
+}
+
+.sd-sdtf-diag-error {
+  text-decoration-line: underline;
+  text-decoration-style: wavy;
+  text-decoration-color: hsl(var(--danger));
+  text-underline-offset: 3px;
+  background-color: hsl(var(--danger) / 0.16);
+  border-radius: 3px;
+}
+
+.sd-sdtf-diag-warning {
+  text-decoration-line: underline;
+  text-decoration-style: wavy;
+  text-decoration-color: hsl(var(--warning));
+  text-underline-offset: 3px;
+  background-color: hsl(var(--warning) / 0.14);
+  border-radius: 3px;
+}
+
+.sd-sdtf-tok-header-sigil {
+  color: hsl(var(--sdtf-header));
+  font-weight: 700;
+}
+
+.sd-sdtf-tok-header-title {
+  color: hsl(var(--ink));
+  font-weight: 700;
+}
+
+.sd-sdtf-tok-header-meta {
+  color: hsl(var(--ink-muted));
+}
+
+.sd-sdtf-tok-pipe {
+  color: hsl(var(--sdtf-pipe));
+  font-weight: 700;
+}
+
+.sd-sdtf-tok-id-tag {
+  color: hsl(var(--sdtf-id));
+  font-weight: 600;
+}
+
+.sd-sdtf-tok-directive-key {
+  color: hsl(var(--sdtf-directive));
+  font-weight: 600;
+}
+
+.sd-sdtf-tok-directive-value {
+  color: hsl(var(--ink-secondary));
+}
+
+.sd-sdtf-tok-ans-key {
+  color: hsl(var(--sdtf-correct));
+  font-weight: 700;
+}
+
+.sd-sdtf-tok-ans-value {
+  color: hsl(var(--sdtf-correct));
+  font-weight: 600;
+}
+
+.sd-sdtf-tok-prompt-prefix {
+  color: hsl(var(--sdtf-header));
+  font-weight: 700;
+}
+
+.sd-sdtf-tok-prompt-text {
+  color: hsl(var(--ink));
+  font-weight: 600;
+}
+
+.sd-sdtf-tok-option-star {
+  color: hsl(var(--sdtf-correct));
+  font-weight: 800;
+}
+
+.sd-sdtf-tok-option-letter-correct {
+  color: hsl(var(--sdtf-correct));
+  font-weight: 700;
+}
+
+.sd-sdtf-tok-option-text-correct {
+  color: hsl(var(--ink));
+}
+
+.sd-sdtf-tok-option-letter {
+  color: hsl(var(--sdtf-option));
+  font-weight: 700;
+}
+
+.sd-sdtf-tok-option-text {
+  color: hsl(var(--ink-secondary));
+}
+
+.sd-sdtf-tok-feedback-key {
+  color: hsl(var(--sdtf-feedback));
+  font-weight: 700;
+}
+
+.sd-sdtf-tok-feedback-text {
+  color: hsl(var(--ink-muted));
+}
+
+.sd-sdtf-tok-order-num {
+  color: hsl(var(--sdtf-order));
+  font-weight: 700;
+}
+
+.sd-sdtf-tok-order-text {
+  color: hsl(var(--ink-secondary));
+}
+
+.sd-sdtf-tok-bullet-marker {
+  color: hsl(var(--sdtf-bullet));
+  font-weight: 700;
+}
+
+.sd-sdtf-tok-bullet-heading {
+  color: hsl(var(--ink));
+  font-weight: 600;
+}
+
+.sd-sdtf-tok-bullet-text {
+  color: hsl(var(--ink-secondary));
+}
+
+.sd-sdtf-tok-separator,
+.sd-sdtf-tok-fence {
+  color: hsl(var(--ink-muted));
+}
+
+.sd-sdtf-tok-plain {
+  color: hsl(var(--ink-secondary));
 }

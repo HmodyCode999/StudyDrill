@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { DragonBanner, GoldenDragon } from '@/components/brand';
 import {
   Button,
   IconDatabase,
@@ -6,10 +7,13 @@ import {
   IconGlobe,
   IconKeyboard,
   IconPalette,
+  IconRobot,
   IconSparkle,
+  IconTranslate,
   IconVolumeOff,
   IconVolumeOn,
   SegmentedControl,
+  Select,
   Switch,
   Tabs,
 } from '@/components/primitives';
@@ -19,7 +23,13 @@ import {
   playStreakMilestoneSound,
 } from '@/engine/audio';
 import { useI18n } from '@/engine/i18n';
-import { useUIStore, type SettingsTab, type ThemeMode } from '@/stores';
+import { cn } from '@/engine/theme';
+import {
+  aiPromptService,
+  DEFAULT_EXAM_LANGUAGE,
+  DEFAULT_EXPLANATION_LANGUAGE,
+} from '@/services';
+import { useCatalogStore, useUIStore, type SettingsTab, type ThemeMode } from '@/stores';
 import { TrashArchiveView } from '@/views/archive';
 
 export interface SettingsViewProps {
@@ -42,16 +52,26 @@ function presetToVolume(preset: VolumePreset): number {
 
 function SettingsGroup({
   title,
+  heraldic = false,
+  watermark,
   children,
 }: {
   title: string;
+  heraldic?: boolean;
+  watermark?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <section className="space-y-2.5 text-start">
       <h2 className="ps-1 text-xs font-semibold text-ink-muted">{title}</h2>
-      <div className="divide-y divide-hairline overflow-hidden rounded-[14px] border border-hairline bg-surface-card">
-        {children}
+      <div
+        className={cn(
+          'relative divide-y divide-hairline overflow-hidden rounded-[14px] border border-hairline bg-surface-card',
+          heraldic && 'sd-heraldic-plate'
+        )}
+      >
+        {watermark}
+        <div className="relative z-10 divide-y divide-hairline">{children}</div>
       </div>
     </section>
   );
@@ -97,8 +117,28 @@ export function SettingsView({ initialTab = 'general' }: SettingsViewProps = {})
   const setSoundVolume = useUIStore((s) => s.setSoundVolume);
   const visualEffectsEnabled = useUIStore((s) => s.visualEffectsEnabled);
   const setVisualEffectsEnabled = useUIStore((s) => s.setVisualEffectsEnabled);
+  const heraldicThemeEnabled = useUIStore((s) => s.heraldicThemeEnabled);
   const showKeyboardHints = useUIStore((s) => s.showKeyboardHints);
   const setShowKeyboardHints = useUIStore((s) => s.setShowKeyboardHints);
+  const preferences = useCatalogStore((s) => s.preferences);
+  const setPreferenceLocal = useCatalogStore((s) => s.setPreferenceLocal);
+
+  const aiExamLang =
+    (typeof preferences.ai_exam_language === 'string' && preferences.ai_exam_language.trim()) ||
+    DEFAULT_EXAM_LANGUAGE;
+  const aiExplainLang =
+    (typeof preferences.ai_explanation_language === 'string' &&
+      preferences.ai_explanation_language.trim()) ||
+    DEFAULT_EXPLANATION_LANGUAGE;
+
+  const AI_LANG_PRESETS = ['English', 'Arabic', 'French', 'German'] as const;
+
+  const handleUpdateAiLanguages = (nextExam: string, nextExplain: string) => {
+    playSelectSound();
+    setPreferenceLocal('ai_exam_language', nextExam);
+    setPreferenceLocal('ai_explanation_language', nextExplain);
+    void aiPromptService.persistPromptLanguages(nextExam, nextExplain);
+  };
 
   const [tab, setTab] = useState<SettingsTab>(route.settingsTab ?? initialTab);
 
@@ -110,10 +150,37 @@ export function SettingsView({ initialTab = 'general' }: SettingsViewProps = {})
 
   return (
     <div className="mx-auto max-w-4xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
-      <header className="space-y-4">
-        <div className="space-y-1 text-start">
-          <h1 className="text-2xl font-bold text-ink">{t('settings.title')}</h1>
-          <p className="text-sm text-ink-secondary">{t('settings.subtitle')}</p>
+      <header className="relative space-y-4">
+        <div className="flex items-center justify-between gap-4">
+          <div className="min-w-0 space-y-1 text-start">
+            <h1 className="text-2xl font-bold text-ink">{t('settings.title')}</h1>
+            <p className="text-sm text-ink-secondary">{t('settings.subtitle')}</p>
+          </div>
+
+          {heraldicThemeEnabled ? (
+            <div
+              data-testid="settings-heraldic-dragon"
+              dir="ltr"
+              aria-hidden="true"
+              className="pointer-events-none relative -my-4 hidden shrink-0 items-center justify-center select-none sm:flex"
+            >
+              <span className="sd-settings-dragon-halo" />
+              <div
+                className={cn(
+                  'relative z-10',
+                  visualEffectsEnabled && 'sd-settings-dragon-float'
+                )}
+              >
+                <GoldenDragon
+                  height={118}
+                  animated={visualEffectsEnabled}
+                  initialMotion="fly"
+                  fireOn={false}
+                  interactive={false}
+                />
+              </div>
+            </div>
+          ) : null}
         </div>
 
         <Tabs
@@ -138,7 +205,7 @@ export function SettingsView({ initialTab = 'general' }: SettingsViewProps = {})
       {tab === 'general' ? (
         <div className="space-y-6">
           {/* Group 1: Audio & Visual Feedback */}
-          <SettingsGroup title={t('settings.groupFeedback')}>
+          <SettingsGroup title={t('settings.groupFeedback')} heraldic={heraldicThemeEnabled}>
             <SettingsRow
               icon={soundEnabled ? <IconVolumeOn size={18} /> : <IconVolumeOff size={18} />}
               title={t('settings.soundEnabledTitle')}
@@ -204,7 +271,27 @@ export function SettingsView({ initialTab = 'general' }: SettingsViewProps = {})
           </SettingsGroup>
 
           {/* Group 2: Appearance & Language */}
-          <SettingsGroup title={t('settings.groupAppearance')}>
+          <SettingsGroup
+            title={t('settings.groupAppearance')}
+            heraldic={heraldicThemeEnabled}
+            watermark={
+              heraldicThemeEnabled ? (
+                <div
+                  aria-hidden="true"
+                  dir="ltr"
+                  className="sd-heraldic-watermark pointer-events-none absolute -end-2 -bottom-4 z-0 hidden select-none sm:block"
+                >
+                  <DragonBanner
+                    height={138}
+                    animated={visualEffectsEnabled}
+                    initialWind="breeze"
+                    interactive={false}
+                    planted
+                  />
+                </div>
+              ) : null
+            }
+          >
             <SettingsRow
               icon={<IconPalette size={18} />}
               title={t('settings.themeTitle')}
@@ -247,7 +334,50 @@ export function SettingsView({ initialTab = 'general' }: SettingsViewProps = {})
             />
           </SettingsGroup>
 
-          {/* Group 3: Study Experience */}
+          {/* Group 3: AI Prompt Default Languages */}
+          <SettingsGroup title={t('settings.groupAiDefaults')} heraldic={heraldicThemeEnabled}>
+            <SettingsRow
+              icon={<IconRobot size={18} />}
+              title={t('settings.aiExamLangTitle')}
+              description={t('settings.aiExamLangDesc')}
+              control={
+                <Select
+                  ariaLabel={t('settings.aiExamLangTitle')}
+                  size="sm"
+                  value={
+                    (AI_LANG_PRESETS as readonly string[]).includes(aiExamLang)
+                      ? aiExamLang
+                      : 'English'
+                  }
+                  onChange={(val) => handleUpdateAiLanguages(val, aiExplainLang)}
+                  className="min-w-[140px]"
+                  options={AI_LANG_PRESETS.map((lang) => ({ value: lang, label: lang }))}
+                />
+              }
+            />
+
+            <SettingsRow
+              icon={<IconTranslate size={18} />}
+              title={t('settings.aiExplainLangTitle')}
+              description={t('settings.aiExplainLangDesc')}
+              control={
+                <Select
+                  ariaLabel={t('settings.aiExplainLangTitle')}
+                  size="sm"
+                  value={
+                    (AI_LANG_PRESETS as readonly string[]).includes(aiExplainLang)
+                      ? aiExplainLang
+                      : 'Arabic'
+                  }
+                  onChange={(val) => handleUpdateAiLanguages(aiExamLang, val)}
+                  className="min-w-[140px]"
+                  options={AI_LANG_PRESETS.map((lang) => ({ value: lang, label: lang }))}
+                />
+              }
+            />
+          </SettingsGroup>
+
+          {/* Group 4: Study Experience */}
           <SettingsGroup title={t('settings.groupExperience')}>
             <SettingsRow
               icon={<IconKeyboard size={18} />}

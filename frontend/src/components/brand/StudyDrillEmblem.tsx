@@ -1,29 +1,44 @@
-import { useId } from 'react';
+import { memo, useId } from 'react';
 import { cn } from '@/engine/theme';
+import { EMBLEM_DRAGON_OVERLAY_PATHS } from './artwork/emblemDragonOverlay';
 
 export type EmblemMode = 'static' | 'splash' | 'loader' | 'flame';
+export type EmblemVariant = 'classic' | 'heraldic';
 
 export interface StudyDrillEmblemProps {
   /** Height in pixels (width scales proportionally from the 1016x1472 viewBox). */
   height?: number;
   mode?: EmblemMode;
+  /** Visual coat: 'classic' emerald flame, or 'heraldic' golden-dragon book crest + emerald-gold flame. */
+  variant?: EmblemVariant;
+  /** Hides the top flame (e.g. while carried to the beacon tower or awaiting boot ignition). */
+  flameHidden?: boolean;
+  /** Hides the golden dragon cover crest until imprinted during the heraldic boot sequence. */
+  crestHidden?: boolean;
   className?: string;
   showEmbers?: boolean;
 }
 
 /**
  * Full-geometry layered SVG StudyDrill brand mark derived from the canonical logo.
- * Each structural group (spiral drill, book cover wings, pages, 3-layer emerald flame)
+ * Each structural group (spiral drill, book cover wings, pages, 3-layer flame)
  * has dedicated CSS classes for GPU-accelerated choreography and living flame motion.
  */
-export function StudyDrillEmblem({
+export const StudyDrillEmblem = memo(function StudyDrillEmblem({
   height = 148,
   mode = 'static',
+  variant = 'classic',
+  flameHidden = false,
+  crestHidden = false,
   className,
   showEmbers = false,
 }: StudyDrillEmblemProps) {
   const uid = useId().replace(/:/g, '');
   const g = (n: number) => `sd-grad-${uid}-${n}`;
+  const coverClipId = `sd-cover-clip-${uid}`;
+  const spineShadeId = `sd-spine-shade-${uid}`;
+  const coverLightId = `sd-cover-light-${uid}`;
+  const isHeraldic = variant === 'heraldic';
   const width = Math.round(height * (1016 / 1472));
 
   return (
@@ -35,11 +50,13 @@ export function StudyDrillEmblem({
       xmlns="http://www.w3.org/2000/svg"
       aria-hidden="true"
       focusable="false"
+      data-variant={variant}
       className={cn(
         'sd-emblem block shrink-0 overflow-visible',
         mode === 'splash' && 'sd-emblem--splash',
         mode === 'loader' && 'sd-emblem--loader',
         mode === 'flame' && 'sd-emblem--flame',
+        isHeraldic && 'sd-emblem--heraldic',
         className
       )}
     >
@@ -134,6 +151,38 @@ export function StudyDrillEmblem({
             d="M26 388C192 396 332 440 434 508C422 556 400 600 360 624C312 648 248 664 200 692L128 668C122.667 665.333 118.667 658.667 116 648L26 388Z"
             fill={`url(#${g(4)})`}
           />
+          {isHeraldic ? (
+            <g
+              className={cn(
+                'sd-emblem-dragon-crest',
+                crestHidden && 'sd-emblem-dragon-crest--hidden'
+              )}
+              clipPath={`url(#${coverClipId})`}
+              style={{ isolation: 'isolate' }}
+            >
+              <g opacity="0.93">
+                {EMBLEM_DRAGON_OVERLAY_PATHS.map((shape, index) => (
+                  <path key={index} d={shape.d} fill={shape.fill} />
+                ))}
+              </g>
+              <rect
+                x="0"
+                y="380"
+                width="450"
+                height="300"
+                fill={`url(#${spineShadeId})`}
+                style={{ mixBlendMode: 'multiply' }}
+              />
+              <rect
+                x="0"
+                y="380"
+                width="450"
+                height="300"
+                fill={`url(#${coverLightId})`}
+                style={{ mixBlendMode: 'screen' }}
+              />
+            </g>
+          ) : null}
           <path
             d="M990 388C824 396 684 440 582 508C594 556 616 600 656 624C704 648 768 664 816 692L888 668C893.333 665.333 897.333 658.667 900 648L990 388Z"
             fill={`url(#${g(5)})`}
@@ -185,20 +234,25 @@ export function StudyDrillEmblem({
           </g>
         </g>
 
-        {/* Living 3-Layer Emerald-Mint Flame */}
-        <g className="sd-emblem-flame">
+        {/* Living 3-Layer Flame (Classic Emerald-Mint or Heraldic Emerald x Gold) */}
+        <g
+          className={cn(
+            'sd-emblem-flame transition-opacity duration-300',
+            flameHidden && 'sd-emblem-flame--extinguished'
+          )}
+        >
           <ellipse
             className="sd-emblem-flame-glow"
             cx="508"
-            cy="210"
-            rx="168"
-            ry="188"
+            cy={isHeraldic ? '190' : '210'}
+            rx={isHeraldic ? '260' : '168'}
+            ry={isHeraldic ? '280' : '188'}
             fill={`url(#${g(14)})`}
           />
           <path
             className="sd-emblem-flame-outer"
             d="M480 0C540 32 580 100 568 172C588 156 592 136 588 120C620 160 636 212 612 260C596 292 564 316 532 328C544 312 552 288 544 268C536 280 528 288 520 292C516 268 492 264 492 220C460 252 460 296 488 328C412 300 376 248 400 188C416 148 448 128 432 84C448 92 456 108 456 120C492 96 504 44 480 0Z"
-            fill="#047857"
+            fill={isHeraldic ? '#065F46' : '#047857'}
           />
           <path
             className="sd-emblem-flame-middle"
@@ -208,21 +262,81 @@ export function StudyDrillEmblem({
           <path
             className="sd-emblem-flame-core"
             d="M516 84C536 136 520 164 520 196C520 228 540 248 564 232C564 268 552 300 538 322C550 300 552 284 544 268C536 280 528 288 520 292C516 268 492 264 492 220C460 252 460 296 488 328C444 304 424 260 448 216C468 180 516 156 516 84Z"
-            fill="#5EEAD4"
+            fill={isHeraldic ? '#FCD34D' : '#5EEAD4'}
           />
 
           {showEmbers ? (
             <g className="sd-emblem-embers">
-              <circle className="sd-ember sd-ember-1" cx="468" cy="118" r="15" fill="#5EEAD4" />
-              <circle className="sd-ember sd-ember-2" cx="546" cy="96" r="12" fill="#34D399" />
-              <circle className="sd-ember sd-ember-3" cx="508" cy="48" r="14" fill="#A7F3D0" />
-              <circle className="sd-ember sd-ember-4" cx="424" cy="170" r="10" fill="#34D399" />
-              <circle className="sd-ember sd-ember-5" cx="590" cy="152" r="11" fill="#5EEAD4" />
-              <circle className="sd-ember sd-ember-6" cx="520" cy="16" r="9" fill="#CCFBF1" />
-              <circle className="sd-ember sd-ember-7" cx="442" cy="76" r="10" fill="#A7F3D0" />
-              <circle className="sd-ember sd-ember-8" cx="576" cy="64" r="11" fill="#5EEAD4" />
-              <circle className="sd-ember sd-ember-9" cx="490" cy="144" r="8" fill="#CCFBF1" />
-              <circle className="sd-ember sd-ember-10" cx="534" cy="134" r="9" fill="#34D399" />
+              <circle
+                className="sd-ember sd-ember-1"
+                cx="468"
+                cy="118"
+                r="15"
+                fill={isHeraldic ? '#6EE7B7' : '#5EEAD4'}
+              />
+              <circle
+                className="sd-ember sd-ember-2"
+                cx="546"
+                cy="96"
+                r="12"
+                fill={isHeraldic ? '#FBBF24' : '#34D399'}
+              />
+              <circle
+                className="sd-ember sd-ember-3"
+                cx="508"
+                cy="48"
+                r="14"
+                fill={isHeraldic ? '#FDE68A' : '#A7F3D0'}
+              />
+              <circle
+                className="sd-ember sd-ember-4"
+                cx="424"
+                cy="170"
+                r="10"
+                fill={isHeraldic ? '#6EE7B7' : '#34D399'}
+              />
+              <circle
+                className="sd-ember sd-ember-5"
+                cx="590"
+                cy="152"
+                r="11"
+                fill={isHeraldic ? '#FBBF24' : '#5EEAD4'}
+              />
+              <circle
+                className="sd-ember sd-ember-6"
+                cx="520"
+                cy="16"
+                r="9"
+                fill={isHeraldic ? '#FEF3C7' : '#CCFBF1'}
+              />
+              <circle
+                className="sd-ember sd-ember-7"
+                cx="442"
+                cy="76"
+                r="10"
+                fill={isHeraldic ? '#A7F3D0' : '#A7F3D0'}
+              />
+              <circle
+                className="sd-ember sd-ember-8"
+                cx="576"
+                cy="64"
+                r="11"
+                fill={isHeraldic ? '#FCD34D' : '#5EEAD4'}
+              />
+              <circle
+                className="sd-ember sd-ember-9"
+                cx="490"
+                cy="144"
+                r="8"
+                fill={isHeraldic ? '#FEF3C7' : '#CCFBF1'}
+              />
+              <circle
+                className="sd-ember sd-ember-10"
+                cx="534"
+                cy="134"
+                r="9"
+                fill={isHeraldic ? '#34D399' : '#34D399'}
+              />
             </g>
           ) : null}
         </g>
@@ -289,11 +403,37 @@ export function StudyDrillEmblem({
           <stop offset="1" stopColor="#34D399" />
         </linearGradient>
         <radialGradient id={g(14)} cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#5EEAD4" stopOpacity="0.65" />
-          <stop offset="48%" stopColor="#10B981" stopOpacity="0.28" />
-          <stop offset="100%" stopColor="#10B981" stopOpacity="0" />
+          {isHeraldic ? (
+            <>
+              <stop offset="0%" stopColor="#34D399" stopOpacity="0.72" />
+              <stop offset="55%" stopColor="#F59E0B" stopOpacity="0.18" />
+              <stop offset="100%" stopColor="#34D399" stopOpacity="0" />
+            </>
+          ) : (
+            <>
+              <stop offset="0%" stopColor="#5EEAD4" stopOpacity="0.65" />
+              <stop offset="48%" stopColor="#10B981" stopOpacity="0.28" />
+              <stop offset="100%" stopColor="#10B981" stopOpacity="0" />
+            </>
+          )}
         </radialGradient>
+        {isHeraldic ? (
+          <>
+            <clipPath id={coverClipId}>
+              <path d="M26 388C192 396 332 440 434 508C422 556 400 600 360 624C312 648 248 664 200 692L128 668C122.667 665.333 118.667 658.667 116 648L26 388Z" />
+            </clipPath>
+            <linearGradient id={spineShadeId} x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#000000" stopOpacity="0" />
+              <stop offset="72%" stopColor="#000000" stopOpacity="0.08" />
+              <stop offset="100%" stopColor="#000000" stopOpacity="0.34" />
+            </linearGradient>
+            <linearGradient id={coverLightId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.16" />
+              <stop offset="55%" stopColor="#FFFFFF" stopOpacity="0" />
+            </linearGradient>
+          </>
+        ) : null}
       </defs>
     </svg>
   );
-}
+});

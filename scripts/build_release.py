@@ -1,4 +1,4 @@
-"""Production-grade Windows release builder for StudyDrill v3.0.0.
+"""Production-grade Windows release builder for StudyDrill v3.1.0.
 
 Builds the React/TypeScript frontend, packages the PyWebView + SQLite WAL desktop
 application into a fast-startup standalone Windows binary (zero %TEMP% extraction
@@ -62,6 +62,7 @@ PYINSTALLER_HIDDEN_IMPORTS: tuple[str, ...] = (
     "backend",
     "backend.bridge_api",
     "backend.config",
+    "backend.file_association",
     "backend.logging_setup",
     "backend.single_instance",
     "backend.window_manager",

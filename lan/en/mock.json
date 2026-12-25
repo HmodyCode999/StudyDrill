@@ -74,6 +74,19 @@
     "whyWrongAria": "Why is this option wrong?",
     "whyWrongTitle": "Why this option is incorrect",
     "correctReasonTitle": "Why the correct answer holds",
-    "loadingLabel": "Loading..."
+    "loadingLabel": "Loading...",
+    "briefingPaceTitle": "Estimated Pace",
+    "briefingPaceValue": "{mins}m / Q",
+    "briefingPaceUntimed": "Self-paced · No timer",
+    "briefingPaceSub": "Auto-saves your progress every 5s",
+    "briefingScopeTitle": "Selected Coverage",
+    "briefingScopeValue": "{selected} of {total} chapters",
+    "briefingScopeSub": "{picked} Q picked from {pool} available",
+    "briefingRulesTitle": "Exam Room Protocol",
+    "briefingRulesValue": "Instant Grading on Submit",
+    "briefingRulesSub": "Flag with G · Navigate freely with arrows",
+    "endingStreakTitle": "Finishing Streak",
+    "endingStreakEarned": "{count} streak · {tier}",
+    "endingStreakNone": "No active streak at submit"
   }
 }

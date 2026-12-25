@@ -19,6 +19,11 @@ from backend.bridge_api import BridgeAPI
 from backend.config import APP_NAME, AppConfig, build_config
 from backend.db.connection import DatabaseManager
 from backend.db.migrator import apply_migrations
+from backend.file_association import (
+    extract_external_file_args,
+    register_sdtf_file_association,
+    resolve_sdtf_icon_source,
+)
 from backend.logging_setup import get_logger, setup_logging, shutdown_logging
 from backend.repositories.progress_repo import ProgressRepository
 from backend.single_instance import SingleInstanceGuard
@@ -71,6 +76,16 @@ def parse_app_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--self-check",
         action="store_true",
         help="Headless verification of bundled assets, SQLite WAL init, BridgeAPI hydration, and clean shutdown.",
+    )
+    parser.add_argument(
+        "--no-register-assoc",
+        action="store_true",
+        help="Skip automatic Windows HKCU .sdtf file association registration on launch.",
+    )
+    parser.add_argument(
+        "files",
+        nargs="*",
+        help="Optional .sdtf file path(s) to open immediately in StudyDrill.",
     )
     args, _unknown = parser.parse_known_args(list(argv) if argv is not None else None)
     return args
@@ -362,11 +377,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         progress_repo = ProgressRepository(db)
         bridge_api = BridgeAPI(db, config=config)
 
+        initial_external_files = extract_external_file_args(raw_argv)
+        for ext_path in initial_external_files:
+            bridge_api._enqueue_external_file(ext_path)
+            logger.info("Queued external SDTF file from launch arguments: %s", ext_path)
+
         if args.self_check:
             subjects_res = bridge_api.list_subjects()
             help_doc = bridge_api.get_app_help_doc()
             prompt_res = bridge_api.build_ai_prompt(mode="new_subject")
             icon_found = resolve_app_icon_path(config)
+            sdtf_icon_found = resolve_sdtf_icon_source(config)
             subjects_list = subjects_res.get("data", []) if isinstance(subjects_res.get("data"), list) else []
             report = {
                 "ok": bool(
@@ -375,11 +396,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                     and prompt_res.get("ok")
                     and Path(target_url).is_file()
                     and icon_found is not None
+                    and sdtf_icon_found is not None
                 ),
                 "schema_version": mig_result.current_version,
                 "subjects_count": len(subjects_list),
                 "frontend_index": str(target_url),
                 "icon_path": str(icon_found) if icon_found else None,
+                "sdtf_icon_path": str(sdtf_icon_found) if sdtf_icon_found else None,
                 "help_doc_chars": len(str(help_doc.get("data", {}).get("content", ""))),
                 "prompt_chars": len(
                     str(
@@ -398,6 +421,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             guard.release()
             shutdown_logging()
             return 0 if report["ok"] else 2
+
+        if (
+            sys.platform == "win32"
+            and not args.smoke_test
+            and not args.no_register_assoc
+            and args.data_dir is None
+        ):
+            try:
+                register_sdtf_file_association(config)
+            except Exception:
+                logger.debug("Non-fatal error registering .sdtf file association", exc_info=True)
 
         def _load_geometry() -> dict[str, Any] | None:
             saved = progress_repo.get_pref(GEOMETRY_PREF_KEY)
@@ -424,7 +458,34 @@ def main(argv: Sequence[str] | None = None) -> int:
             initial_theme=saved_theme,
             icon_path=icon_path,
         )
-        guard.set_focus_callback(window_manager.focus_window)
+        window_ref: list[Any] = []
+
+        def _handle_secondary_instance(forwarded_args: list[str]) -> None:
+            window_manager.focus_window(forwarded_args)
+            forwarded_files = extract_external_file_args(forwarded_args)
+            if not forwarded_files:
+                return
+            for ext_path in forwarded_files:
+                bridge_api._enqueue_external_file(ext_path)
+                logger.info("Queued external SDTF file from secondary instance IPC: %s", ext_path)
+
+            active_win = window_ref[0] if window_ref else None
+            if active_win is not None:
+                def _notify_js() -> None:
+                    with contextlib.suppress(Exception):
+                        evaluate_js_with_timeout(
+                            active_win,
+                            "window.dispatchEvent(new CustomEvent('studydrill:external-file-pending'));",
+                            timeout_sec=3.0,
+                        )
+
+                threading.Thread(
+                    target=_notify_js,
+                    name="StudyDrill-NotifyExternalFile",
+                    daemon=True,
+                ).start()
+
+        guard.set_focus_callback(_handle_secondary_instance)
 
         def _cleanup() -> None:
             if db is not None:
@@ -449,7 +510,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             text_select=True,
             webview_module=webview,
         )
+        window_ref.append(window)
         bridge_api._attach_window(window, window_manager=window_manager)
+        window_manager.register_close_guard(bridge_api._should_allow_window_close)
 
         storage_path = (config.data_dir / "webview_storage").resolve()
         storage_path.mkdir(parents=True, exist_ok=True)

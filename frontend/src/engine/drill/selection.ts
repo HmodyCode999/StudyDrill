@@ -1,7 +1,9 @@
 import type { Question } from '@/types';
 import { getQuestionMasteryStatus, isObjectiveQuestion } from './grading';
 
-const TWO_DAYS_MS = 2 * 86_400_000;
+const THREE_DAYS_MS = 3 * 86_400_000;
+const FIVE_DAYS_MS = 5 * 86_400_000;
+const SEVEN_DAYS_MS = 7 * 86_400_000;
 
 export function shuffleArray<T>(items: readonly T[], rng: () => number = Math.random): T[] {
   const copy = items.slice();
@@ -15,7 +17,11 @@ export function shuffleArray<T>(items: readonly T[], rng: () => number = Math.ra
 }
 
 /**
- * Weighted smart drill selection: weak (4.0) > new (2.2) > learning (1.6) > stale mastered (0.9) > fresh mastered (0.15).
+ * Adaptive spaced-priority selection:
+ *   Weak (5.0) > Learning (2.8) > New (2.4) > Mastered (streak-decayed: 2 -> 0.45, 3 -> 0.15, 4+ -> 0.06).
+ *   Questions aced repeatedly on first try (wrong === 0, guessed === 0, streak >= 3) drop sharply
+ *   in probability when selecting a subset, while starred questions get a 1.45x boost and stale
+ *   mastered questions gently resurface after 3-7 days.
  */
 export function pickWeightedQuestions(
   pool: readonly Question[],
@@ -28,17 +34,42 @@ export function pickWeightedQuestions(
 
   const scored = pool
     .map((q) => {
-      const status = getQuestionMasteryStatus(q.progress);
-      const lastAnswered = q.progress?.last_answered_at ?? 0;
+      const p = q.progress;
+      const status = getQuestionMasteryStatus(p);
+      const lastAnswered = p?.last_answered_at ?? 0;
+      const ageMs = lastAnswered > 0 ? Math.max(0, nowMs - lastAnswered) : 0;
+      const streak = p?.streak ?? 0;
+      const flawlessFirstTry =
+        p !== undefined && p !== null && p.wrong === 0 && p.guessed_count === 0;
+
       let weight = 0.15;
-      if (status === 'weak') weight = 4.0;
-      else if (status === 'new') weight = 2.2;
-      else if (status === 'learning') weight = 1.6;
-      else if (nowMs - lastAnswered > TWO_DAYS_MS) weight = 0.9;
+      if (status === 'weak') {
+        weight = 5.0;
+      } else if (status === 'learning') {
+        weight = 2.8;
+      } else if (status === 'new') {
+        weight = 2.4;
+      } else {
+        // Mastered: decay sharply as consecutive confident streak grows
+        if (streak >= 4) {
+          weight = ageMs >= SEVEN_DAYS_MS ? 0.25 : 0.06;
+        } else if (streak >= 3) {
+          weight = ageMs >= FIVE_DAYS_MS ? 0.45 : 0.15;
+        } else {
+          weight = ageMs >= THREE_DAYS_MS ? 0.95 : 0.45;
+        }
+        if (flawlessFirstTry && streak >= 3) {
+          weight *= 0.65;
+        }
+      }
+
+      if (q.is_starred) {
+        weight *= 1.45;
+      }
 
       return {
         id: q.id,
-        score: weight * (0.6 + rng() * 0.8),
+        score: weight * (0.75 + rng() * 0.5),
       };
     })
     .sort((a, b) => b.score - a.score);
@@ -50,7 +81,7 @@ export function pickWeightedQuestions(
 }
 
 /**
- * Pre-exam cram selector: weak first -> learning -> optional new (skips mastered unless pool empty).
+ * Pre-exam cram selector: weak -> learning -> starred -> new -> lowest-streak mastered.
  */
 export function pickPreExamQuestions(
   pool: readonly Question[],
@@ -60,26 +91,36 @@ export function pickPreExamQuestions(
 ): string[] {
   const weak: string[] = [];
   const learning: string[] = [];
+  const starredExtra: string[] = [];
   const fresh: string[] = [];
-  const mastered: string[] = [];
+  const mastered: Question[] = [];
 
   for (const q of pool) {
     const status = getQuestionMasteryStatus(q.progress);
     if (status === 'weak') weak.push(q.id);
     else if (status === 'learning') learning.push(q.id);
+    else if (q.is_starred) starredExtra.push(q.id);
     else if (status === 'new') fresh.push(q.id);
-    else mastered.push(q.id);
+    else mastered.push(q);
   }
 
-  let ordered = [...shuffleArray(weak, rng), ...shuffleArray(learning, rng)];
+  let ordered = [
+    ...shuffleArray(weak, rng),
+    ...shuffleArray(learning, rng),
+    ...shuffleArray(starredExtra, rng),
+  ];
   if (includeNew) {
     ordered = [...ordered, ...shuffleArray(fresh, rng)];
   }
-  if (ordered.length === 0) {
-    ordered = shuffleArray(mastered, rng);
+  const limit = count <= 0 ? pool.length : Math.min(count, pool.length);
+  if (ordered.length < limit && mastered.length > 0) {
+    // Fill remaining slots with lowest-streak mastered questions first
+    const byLowestStreak = shuffleArray(mastered, rng).sort(
+      (a, b) => (a.progress?.streak ?? 0) - (b.progress?.streak ?? 0)
+    );
+    ordered = [...ordered, ...byLowestStreak.map((q) => q.id)];
   }
-  const limit = count <= 0 ? ordered.length : Math.min(count, ordered.length);
-  return ordered.slice(0, limit);
+  return shuffleArray(ordered.slice(0, limit), rng);
 }
 
 /**

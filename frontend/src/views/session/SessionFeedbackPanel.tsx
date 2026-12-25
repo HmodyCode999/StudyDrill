@@ -105,9 +105,10 @@ export function SessionFeedbackPanel({
                 {sessionStreak >= 2 ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-accent/15 px-2.5 py-0.5 text-xs font-bold tabular-nums text-accent">
                     <StudyDrillFlame
-                      height={15}
+                      height={18}
                       tier={getStreakTier(sessionStreak)}
                       live={visualEffectsEnabled}
+                      showEmbers={visualEffectsEnabled && sessionStreak >= 5}
                     />
                     {t('session.verdictStreakChip', { count: sessionStreak })}
                   </span>

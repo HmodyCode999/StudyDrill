@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { DragonBanner, FlameCastle } from '@/components/brand';
 import { QuestionInteractiveBody } from '@/components/drill';
 import {
   Badge,
@@ -13,6 +14,7 @@ import {
   IconClose,
   IconFlag,
   IconGrid,
+  Kbd,
   SegmentedControl,
   WorkstationSkeleton,
   detectDir,
@@ -23,6 +25,11 @@ import {
   type UserQuestionResponse,
 } from '@/engine/drill';
 import { useI18n } from '@/engine/i18n';
+import {
+  hasBlockingDialog,
+  isTypingTarget,
+  matchesShortcutKey,
+} from '@/engine/platform';
 import { cn } from '@/engine/theme';
 import { useUIStore, type MockExamSessionState } from '@/stores';
 import type { Question } from '@/types';
@@ -72,6 +79,8 @@ export function MockActiveRunner({
 }: MockActiveRunnerProps) {
   const { t, isRTL } = useI18n();
   const showKeyboardHints = useUIStore((s) => s.showKeyboardHints);
+  const heraldicThemeEnabled = useUIStore((s) => s.heraldicThemeEnabled);
+  const visualEffectsEnabled = useUIStore((s) => s.visualEffectsEnabled);
   const [exitDialogOpen, setExitDialogOpen] = useState(false);
 
   const uiDir = isRTL ? 'rtl' : 'ltr';
@@ -83,6 +92,47 @@ export function MockActiveRunner({
   const currentQ = questionMap[currentQId];
   const currentResp = examState.answers[currentQId] ?? null;
   const isFlagged = examState.flaggedIds.includes(currentQId);
+
+  // Mock Exam Keyboard Shortcuts: RTL-aware Arrow navigation + G flag toggle
+  useEffect(() => {
+    if (submitDialogOpen || exitDialogOpen || submitting || !currentQId) return;
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (isTypingTarget(event.target)) return;
+      if (hasBlockingDialog()) return;
+
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        const moveNext = isRTL ? event.key === 'ArrowLeft' : event.key === 'ArrowRight';
+        const targetIndex = moveNext
+          ? examState.currentIndex + 1
+          : examState.currentIndex - 1;
+        if (targetIndex >= 0 && targetIndex < total) {
+          event.preventDefault();
+          onJumpTo(targetIndex);
+        }
+        return;
+      }
+
+      if (matchesShortcutKey(event, 'KeyG', 'g')) {
+        event.preventDefault();
+        onToggleFlag(currentQId);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    submitDialogOpen,
+    exitDialogOpen,
+    submitting,
+    currentQId,
+    isRTL,
+    examState.currentIndex,
+    total,
+    onJumpTo,
+    onToggleFlag,
+  ]);
 
   const answeredCount = examState.questionIds.filter((id) =>
     isResponseFilled(examState.answers[id])
@@ -96,7 +146,44 @@ export function MockActiveRunner({
   const isTimeLow = examState.durationSec > 0 && remainingSec <= 120;
 
   return (
-    <div className="flex min-h-full w-full flex-col">
+    <div className="relative flex min-h-full w-full flex-col">
+      {/* Grounded Exam Arena Backdrop (Clean dot-grid in Classic; living embossed flank watermarks in Heraldic) */}
+      <div
+        aria-hidden="true"
+        className={cn(
+          'pointer-events-none fixed inset-0 top-14 z-0 overflow-hidden select-none',
+          !heraldicThemeEnabled && 'sd-stage-classic-backdrop'
+        )}
+      >
+        {heraldicThemeEnabled ? (
+          <>
+            <div
+              dir="ltr"
+              className="sd-heraldic-watermark sd-heraldic-watermark--arena absolute bottom-4 left-4 hidden xl:block"
+            >
+              <DragonBanner
+                height={208}
+                animated={visualEffectsEnabled}
+                initialWind="breeze"
+                interactive={false}
+                planted
+              />
+            </div>
+            <div
+              dir="ltr"
+              className="sd-heraldic-watermark sd-heraldic-watermark--arena absolute right-4 bottom-2 hidden xl:block"
+            >
+              <FlameCastle
+                height={216}
+                animated={visualEffectsEnabled}
+                flameState="normal"
+                interactive={false}
+              />
+            </div>
+          </>
+        ) : null}
+      </div>
+
       {/* Full-Width Edge-to-Edge Sticky Exam Telemetry Bar */}
       <header className="sticky top-0 z-[var(--z-sticky)] w-full border-b border-hairline bg-surface-card">
         <div className="mx-auto flex w-full max-w-[1520px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
@@ -180,10 +267,13 @@ export function MockActiveRunner({
       </header>
 
       {/* Spacious Full-Width Exam Stage: Question Area + Docked Question Navigator */}
-      <div className="mx-auto grid w-full max-w-[1520px] flex-1 grid-cols-1 items-start gap-6 px-4 py-6 sm:px-6 lg:grid-cols-12 lg:px-8">
+      <div className="relative z-10 mx-auto grid w-full max-w-[1520px] flex-1 grid-cols-1 items-start gap-6 px-4 py-6 sm:px-6 lg:grid-cols-12 lg:px-8">
         <div className="flex flex-col gap-4 lg:col-span-8 xl:col-span-9">
           {currentQ ? (
-            <DoubleBezelPlate padding="lg">
+            <DoubleBezelPlate
+              padding="lg"
+              className={cn(heraldicThemeEnabled && 'sd-heraldic-plate relative overflow-hidden')}
+            >
               <div className="flex min-h-[460px] flex-col justify-between gap-6 p-1 text-start sm:p-2">
                 <div className="space-y-6">
                   {(() => {
@@ -222,6 +312,7 @@ export function MockActiveRunner({
                             <span>
                               {isFlagged ? t('mock.flaggedActive') : t('mock.flagForReview')}
                             </span>
+                            {showKeyboardHints ? <Kbd>G</Kbd> : null}
                           </button>
                         </div>
 
@@ -237,6 +328,7 @@ export function MockActiveRunner({
                             submittedResponse={currentResp}
                             onSubmit={(res) => onUpdateAnswer(currentQ.id, res)}
                             shortcutsDisabled={submitDialogOpen || exitDialogOpen}
+                            shuffleSeed={examState.questionIds.join('|')}
                           />
                         </div>
                       </>
@@ -289,7 +381,10 @@ export function MockActiveRunner({
 
         {/* Question Navigator Grid — padded cleanly so focus/active rings never clip */}
         <aside className="lg:sticky lg:top-20 lg:col-span-4 xl:col-span-3">
-          <DoubleBezelPlate padding="md">
+          <DoubleBezelPlate
+            padding="md"
+            className={cn(heraldicThemeEnabled && 'sd-heraldic-plate relative overflow-hidden')}
+          >
             <div className="space-y-4 text-start">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-sm font-bold text-ink">

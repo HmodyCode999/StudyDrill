@@ -117,7 +117,13 @@ export function QuestionBankList({
               key={q.id}
               className={cn(
                 'rounded-[14px] border bg-surface-card transition-colors',
-                checked ? 'border-accent/55 bg-accent/5' : 'border-hairline'
+                checked
+                  ? 'border-accent/55 bg-accent/5'
+                  : q.is_starred
+                    ? 'border-warning/65 bg-warning/[0.04] ring-1 ring-warning/25'
+                    : q.is_flagged
+                      ? 'border-danger/45 bg-danger/[0.03]'
+                      : 'border-hairline'
               )}
             >
               <div className="flex items-start gap-3 p-3.5">

@@ -78,5 +78,5 @@ npm --prefix frontend test
 ## Reporting Bugs & Requesting Features
 
 Please use the GitHub Issue templates under `.github/ISSUE_TEMPLATE/` and include:
-- StudyDrill version (`v3.0.0`), OS version, and steps to reproduce.
+- StudyDrill version (`v3.1.0`), OS version, and steps to reproduce.
 - Relevant log excerpts from `%LOCALAPPDATA%\StudyDrill\logs\studydrill.log` (excluding any personal data).

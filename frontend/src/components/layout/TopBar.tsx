@@ -12,7 +12,6 @@ import {
 import { useI18n } from '@/engine/i18n';
 import { cn } from '@/engine/theme';
 import { useCatalogStore, useUIStore } from '@/stores';
-import { LanguageMenu, ThemeMenu } from './ThemeMenu';
 
 interface Crumb {
   label: string;
@@ -24,6 +23,7 @@ export function TopBar() {
   const setMobileDrawerOpen = useUIStore((s) => s.setMobileDrawerOpen);
   const setCommandPaletteOpen = useUIStore((s) => s.setCommandPaletteOpen);
   const route = useUIStore((s) => s.route);
+  const activeExternalFile = useUIStore((s) => s.activeExternalFile);
   const navigate = useUIStore((s) => s.navigate);
   const showKeyboardHints = useUIStore((s) => s.showKeyboardHints);
 
@@ -80,6 +80,10 @@ export function TopBar() {
         });
       }
       list.push({ label: t('layout.topBar.studioCrumb') });
+    } else if (route.view === 'external_file') {
+      list.push({
+        label: activeExternalFile?.filename ?? t('layout.topBar.externalFileCrumb'),
+      });
     } else if (route.view === 'organize') {
       list.push({ label: t('layout.topBar.organizeCrumb') });
     } else if (route.view === 'trash_archive') {
@@ -97,7 +101,7 @@ export function TopBar() {
     }
 
     return list;
-  }, [route, subjects, chapters, navigate, t]);
+  }, [route, activeExternalFile, subjects, chapters, navigate, t]);
 
   return (
     <header className="z-[var(--z-sticky)] flex h-14 shrink-0 items-center justify-between gap-3 border-b border-hairline bg-canvas px-4 sm:px-6">
@@ -187,10 +191,6 @@ export function TopBar() {
           </span>
           {showKeyboardHints ? <Kbd>Ctrl K</Kbd> : null}
         </button>
-
-        <LanguageMenu />
-
-        <ThemeMenu />
       </div>
     </header>
   );

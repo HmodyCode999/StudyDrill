@@ -1,3 +1,4 @@
+import { DragonFlag, RedKeepCastle } from '@/components/brand';
 import {
   Badge,
   BidiText,
@@ -6,8 +7,11 @@ import {
   DialogRoot,
   DoubleBezelPlate,
   EmptyState,
+  IconCheckCircle,
+  IconClock,
   IconExam,
   IconPlay,
+  IconTarget,
   IconTrash,
   SegmentedControl,
   Select,
@@ -15,6 +19,7 @@ import {
 import { formatClock } from '@/engine/drill';
 import { useI18n } from '@/engine/i18n';
 import { cn, formatRelativeDate } from '@/engine/theme';
+import { useUIStore } from '@/stores';
 import type {
   ActiveSession,
   ChapterWithStats,
@@ -76,12 +81,42 @@ export function MockSetupPanel({
   onDrillExamMistakes,
 }: MockSetupPanelProps) {
   const { t, locale } = useI18n();
+  const heraldicThemeEnabled = useUIStore((s) => s.heraldicThemeEnabled);
+  const visualEffectsEnabled = useUIStore((s) => s.visualEffectsEnabled);
   const checkedChaptersCount = subjectChapters.filter(
     (ch) => (chapterWeights[ch.id] ?? 0) > 0
   ).length;
+  const paceMinutes =
+    durationMin > 0 && effectiveTargetCount > 0
+      ? Number((durationMin / effectiveTargetCount).toFixed(1))
+      : null;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+    <div className="relative min-h-full w-full overflow-hidden">
+      {/* Subtle Grounded Workspace Backdrop (dot-grid in Classic; subtle animated flag watermark in Heraldic) */}
+      <div
+        aria-hidden="true"
+        className={cn(
+          'pointer-events-none fixed inset-0 top-14 z-0 overflow-hidden select-none',
+          !heraldicThemeEnabled && 'sd-stage-classic-backdrop'
+        )}
+      >
+        {heraldicThemeEnabled ? (
+          <div
+            dir="ltr"
+            className="sd-heraldic-watermark sd-heraldic-watermark--arena absolute right-6 bottom-6 hidden lg:block"
+          >
+            <DragonFlag
+              height={150}
+              animated={visualEffectsEnabled}
+              initialWind="breeze"
+              interactive={false}
+            />
+          </div>
+        ) : null}
+      </div>
+
+      <div className="relative z-10 mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="text-start">
           <h1 className="text-2xl font-bold tracking-tight text-ink">{t('mock.title')}</h1>
@@ -125,7 +160,13 @@ export function MockSetupPanel({
 
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
         {/* Configuration Panel */}
-        <DoubleBezelPlate className="lg:col-span-7" padding="md">
+        <DoubleBezelPlate
+          className={cn(
+            'lg:col-span-7',
+            heraldicThemeEnabled && 'sd-heraldic-plate relative overflow-hidden'
+          )}
+          padding="md"
+        >
           <div className="space-y-5 text-start">
             <div className="space-y-1">
               <div className="flex items-center justify-between gap-2">
@@ -279,8 +320,23 @@ export function MockSetupPanel({
         </DoubleBezelPlate>
 
         {/* Previous Mock Exams History Log */}
-        <DoubleBezelPlate className="lg:col-span-5" padding="md">
-          <div className="space-y-3 text-start">
+        <DoubleBezelPlate
+          className={cn(
+            'lg:col-span-5',
+            heraldicThemeEnabled && 'sd-heraldic-plate relative overflow-hidden'
+          )}
+          padding="md"
+        >
+          {heraldicThemeEnabled ? (
+            <div
+              aria-hidden="true"
+              dir="ltr"
+              className="sd-heraldic-watermark pointer-events-none absolute -end-2 -bottom-2 z-0 hidden select-none md:block"
+            >
+              <RedKeepCastle height={116} burning animated={visualEffectsEnabled} />
+            </div>
+          ) : null}
+          <div className="relative z-10 space-y-3 text-start">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold text-ink">{t('mock.historyTitle')}</h2>
               <Badge tone="neutral" className="font-mono">
@@ -339,6 +395,79 @@ export function MockSetupPanel({
             )}
           </div>
         </DoubleBezelPlate>
+      </div>
+
+      {/* Live Exam Briefing Deck: Real Computed Pace, Coverage & Protocol (fills lower workspace cleanly in both modes) */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div
+          className={cn(
+            'relative overflow-hidden rounded-[14px] border border-hairline bg-surface-card p-4 text-start',
+            heraldicThemeEnabled && 'sd-heraldic-plate'
+          )}
+        >
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-accent/14 text-accent">
+              <IconClock size={16} />
+            </span>
+            <span className="text-xs font-semibold text-ink-muted">
+              {t('mock.briefingPaceTitle')}
+            </span>
+          </div>
+          <div className="mt-2.5 text-base font-bold tabular-nums text-ink">
+            {paceMinutes !== null
+              ? t('mock.briefingPaceValue', { mins: paceMinutes })
+              : t('mock.briefingPaceUntimed')}
+          </div>
+          <p className="mt-1 text-xs text-ink-secondary">{t('mock.briefingPaceSub')}</p>
+        </div>
+
+        <div
+          className={cn(
+            'relative overflow-hidden rounded-[14px] border border-hairline bg-surface-card p-4 text-start',
+            heraldicThemeEnabled && 'sd-heraldic-plate'
+          )}
+        >
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-success/14 text-success">
+              <IconTarget size={16} />
+            </span>
+            <span className="text-xs font-semibold text-ink-muted">
+              {t('mock.briefingScopeTitle')}
+            </span>
+          </div>
+          <div className="mt-2.5 text-base font-bold tabular-nums text-ink">
+            {t('mock.briefingScopeValue', {
+              selected: checkedChaptersCount,
+              total: subjectChapters.length,
+            })}
+          </div>
+          <p className="mt-1 text-xs tabular-nums text-ink-secondary">
+            {t('mock.briefingScopeSub', {
+              picked: effectiveTargetCount,
+              pool: availablePoolCount,
+            })}
+          </p>
+        </div>
+
+        <div
+          className={cn(
+            'relative overflow-hidden rounded-[14px] border border-hairline bg-surface-card p-4 text-start',
+            heraldicThemeEnabled && 'sd-heraldic-plate'
+          )}
+        >
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-warning/14 text-warning">
+              <IconCheckCircle size={16} />
+            </span>
+            <span className="text-xs font-semibold text-ink-muted">
+              {t('mock.briefingRulesTitle')}
+            </span>
+          </div>
+          <div className="mt-2.5 text-base font-bold text-ink">
+            {t('mock.briefingRulesValue')}
+          </div>
+          <p className="mt-1 text-xs text-ink-secondary">{t('mock.briefingRulesSub')}</p>
+        </div>
       </div>
 
       {/* Past Exam Inspector Dialog */}
@@ -409,6 +538,7 @@ export function MockSetupPanel({
           ) : null}
         </DialogContent>
       </DialogRoot>
+      </div>
     </div>
   );
 }
