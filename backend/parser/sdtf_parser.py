@@ -31,6 +31,11 @@ _SUMMARY_RE = re.compile(r"^\s*Summary\s*:\s*(.+?)\s*$", re.IGNORECASE)
 _POINT_RE = re.compile(r"^\s*Point\s*:\s*(.+?)\s*$", re.IGNORECASE)
 _COMPARE_RE = re.compile(r"^\s*Compare\s*:\s*(.+?)\s*$", re.IGNORECASE)
 _TERM_RE = re.compile(r"^\s*Term\s*:\s*(.+?)\s*$", re.IGNORECASE)
+_ICON_RE = re.compile(r"^\s*Icon\s*:\s*(.+?)\s*$", re.IGNORECASE)
+_COLOR_RE = re.compile(r"^\s*Color\s*:\s*(.+?)\s*$", re.IGNORECASE)
+_DESC_RE = re.compile(r"^\s*Desc\s*:\s*(.+?)\s*$", re.IGNORECASE)
+_GUIDE_START_RE = re.compile(r"^\s*<<<Guide\s*:\s*(.+?)\s*$", re.IGNORECASE)
+_GUIDE_END_RE = re.compile(r"^\s*>>>\s*$")
 _EMPTY_PRIMER_DIRECTIVE_RE = re.compile(
     r"^\s*(Summary|Point|Compare|Term)\s*:\s*$",
     re.IGNORECASE,
@@ -757,9 +762,28 @@ def parse_sdtf(
     warnings: list[dict[str, Any]] = []
 
     current_subject_id: str | None = None
+    current_subject: dict[str, Any] | None = None
     current_chapter_id: str | None = None
+    current_chapter: dict[str, Any] | None = None
     current_topic: dict[str, Any] | None = None
+    active_guide: dict[str, Any] | None = None
     block: _QuestionBlock | None = None
+
+    def flush_guide() -> None:
+        nonlocal active_guide
+        if active_guide is None:
+            return
+        guide_content = "\n".join(active_guide["lines"]).strip()
+        if guide_content and current_chapter is not None:
+            current_chapter["guides"].append(
+                {
+                    "id": active_guide["id"],
+                    "title": active_guide["title"],
+                    "content": guide_content,
+                    "line": active_guide["line"],
+                }
+            )
+        active_guide = None
 
     def flush_block() -> None:
         nonlocal block
@@ -794,6 +818,19 @@ def parse_sdtf(
         line_no = idx + 1 + line_offset
         stripped = raw_line.strip()
 
+        # Verbatim multi-line Study Guide block: <<<Guide: Title ... >>>
+        if active_guide is not None:
+            if _GUIDE_END_RE.match(raw_line):
+                flush_guide()
+            else:
+                unescaped = (
+                    raw_line.replace(r"\>>>", ">>>", 1)
+                    if raw_line.lstrip().startswith(r"\>>>")
+                    else raw_line
+                )
+                active_guide["lines"].append(unescaped)
+            continue
+
         # Blank line or horizontal separator closes active question block
         if not stripped or _SEPARATOR_RE.match(raw_line):
             flush_block()
@@ -823,16 +860,20 @@ def parse_sdtf(
             resolved_id = sub_id or _slugify(name_en or name, "subject")
             current_subject_id = resolved_id
             current_chapter_id = None
+            current_chapter = None
             current_topic = None
-            subjects.append(
-                {
-                    "id": resolved_id,
-                    "name": name,
-                    "name_en": name_en,
-                    "code": code,
-                    "line": line_no,
-                }
-            )
+            sub_obj: dict[str, Any] = {
+                "id": resolved_id,
+                "name": name,
+                "name_en": name_en,
+                "code": code,
+                "icon": "",
+                "color": "",
+                "description": "",
+                "line": line_no,
+            }
+            subjects.append(sub_obj)
+            current_subject = sub_obj
             continue
 
         m = _CHAPTER_HEADER_RE.match(raw_line)
@@ -853,15 +894,17 @@ def parse_sdtf(
             resolved_cid = ch_id or _slugify(name_en or name, "chapter")
             current_chapter_id = resolved_cid
             current_topic = None
-            chapters.append(
-                {
-                    "id": resolved_cid,
-                    "name": name,
-                    "name_en": name_en,
-                    "subject_id": current_subject_id,
-                    "line": line_no,
-                }
-            )
+            ch_obj: dict[str, Any] = {
+                "id": resolved_cid,
+                "name": name,
+                "name_en": name_en,
+                "description": "",
+                "guides": [],
+                "subject_id": current_subject_id,
+                "line": line_no,
+            }
+            chapters.append(ch_obj)
+            current_chapter = ch_obj
             continue
 
         m = _TOPIC_HEADER_RE.match(raw_line)
@@ -1119,10 +1162,54 @@ def parse_sdtf(
                             "definition": definition,
                             "example": example,
                             "topic_slug": current_topic["slug"] if current_topic is not None else None,
+                            "chapter_id": current_chapter_id,
                             "line": line_no,
                         }
                     )
                 continue
+
+            # Optional Subject/Chapter Package Metadata (Icon, Color, Desc, <<<Guide: ... >>>)
+            m_guide = _GUIDE_START_RE.match(raw_line)
+            if m_guide:
+                flush_block()
+                g_parts = _split_pipes(m_guide.group(1))
+                g_title = g_parts[0] if g_parts else "Guide"
+                g_id = (
+                    _slugify(g_parts[1], "guide")
+                    if len(g_parts) >= 2 and g_parts[1]
+                    else _slugify(g_title, "guide")
+                )
+                active_guide = {
+                    "id": g_id,
+                    "title": g_title,
+                    "line": line_no,
+                    "lines": [],
+                }
+                continue
+
+            if current_subject is not None and current_chapter is None and current_topic is None:
+                m_icon = _ICON_RE.match(raw_line)
+                if m_icon:
+                    flush_block()
+                    current_subject["icon"] = m_icon.group(1).strip()
+                    continue
+                m_color = _COLOR_RE.match(raw_line)
+                if m_color:
+                    flush_block()
+                    current_subject["color"] = m_color.group(1).strip()
+                    continue
+
+            m_desc = _DESC_RE.match(raw_line)
+            if m_desc:
+                desc_val = m_desc.group(1).strip()
+                if current_chapter is not None and current_topic is None:
+                    flush_block()
+                    current_chapter["description"] = desc_val
+                    continue
+                if current_subject is not None and current_chapter is None and current_topic is None:
+                    flush_block()
+                    current_subject["description"] = desc_val
+                    continue
 
         # Inside a question block
         qb = ensure_block(line_no)
@@ -1621,6 +1708,7 @@ def parse_sdtf(
             )
             qb.has_fatal_error = True
 
+    flush_guide()
     flush_block()
 
     existing_map = _normalize_existing_hashes(existing_hashes)

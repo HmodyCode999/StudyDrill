@@ -50,6 +50,11 @@ const SUMMARY_RE = /^\s*Summary\s*:\s*(.+?)\s*$/i;
 const POINT_RE = /^\s*Point\s*:\s*(.+?)\s*$/i;
 const COMPARE_RE = /^\s*Compare\s*:\s*(.+?)\s*$/i;
 const TERM_RE = /^\s*Term\s*:\s*(.+?)\s*$/i;
+const ICON_RE = /^\s*Icon\s*:\s*(.+?)\s*$/i;
+const COLOR_RE = /^\s*Color\s*:\s*(.+?)\s*$/i;
+const DESC_RE = /^\s*Desc\s*:\s*(.+?)\s*$/i;
+const GUIDE_START_RE = /^\s*<<<Guide\s*:\s*(.+?)\s*$/i;
+const GUIDE_END_RE = /^\s*>>>\s*$/;
 const EMPTY_PRIMER_DIRECTIVE_RE = /^\s*(Summary|Point|Compare|Term)\s*:\s*$/i;
 const MALFORMED_PRIMER_DIRECTIVE_RE = /^\s*(Summary|Point|Compare|Term)\s*([=\-\u2013])\s*(.*)$/i;
 
@@ -589,9 +594,27 @@ export function parseSdtf(
   const warnings: SdtfDiagnostic[] = [];
 
   let currentSubjectId: string | null = null;
+  let currentSubject: SdtfParsedSubject | null = null;
   let currentChapterId: string | null = null;
+  let currentChapter: SdtfParsedChapter | null = null;
   let currentTopic: SdtfParsedTopic | null = null;
+  let activeGuide: { id: string; title: string; line: number; lines: string[] } | null = null;
   let block: QuestionBlock | null = null;
+
+  const flushGuide = () => {
+    if (activeGuide === null) return;
+    const guideContent = activeGuide.lines.join('\n').trim();
+    if (guideContent && currentChapter !== null) {
+      if (!currentChapter.guides) currentChapter.guides = [];
+      currentChapter.guides.push({
+        id: activeGuide.id,
+        title: activeGuide.title,
+        content: guideContent,
+        line: activeGuide.line,
+      });
+    }
+    activeGuide = null;
+  };
 
   const flushBlock = () => {
     if (block === null) return;
@@ -628,6 +651,18 @@ export function parseSdtf(
     const lineNo = idx + 1 + lineOffset;
     const stripped = rawLine.trim();
 
+    if (activeGuide !== null) {
+      if (GUIDE_END_RE.test(rawLine)) {
+        flushGuide();
+      } else {
+        const unescaped = rawLine.trimStart().startsWith('\\>>>')
+          ? rawLine.replace('\\>>>', '>>>')
+          : rawLine;
+        activeGuide.lines.push(unescaped);
+      }
+      continue;
+    }
+
     if (!stripped || SEPARATOR_RE.test(rawLine)) {
       flushBlock();
       continue;
@@ -658,14 +693,20 @@ export function parseSdtf(
       const resolvedId = subId || slugify(nameEn || name, 'subject');
       currentSubjectId = resolvedId;
       currentChapterId = null;
+      currentChapter = null;
       currentTopic = null;
-      subjects.push({
+      const subObj: SdtfParsedSubject = {
         id: resolvedId,
         name,
         name_en: nameEn,
         code,
+        icon: '',
+        color: '',
+        description: '',
         line: lineNo,
-      });
+      };
+      subjects.push(subObj);
+      currentSubject = subObj;
       continue;
     }
 
@@ -689,13 +730,17 @@ export function parseSdtf(
       const resolvedCid = chId || slugify(nameEn || name, 'chapter');
       currentChapterId = resolvedCid;
       currentTopic = null;
-      chapters.push({
+      const chObj: SdtfParsedChapter = {
         id: resolvedCid,
         name,
         name_en: nameEn,
+        description: '',
+        guides: [],
         subject_id: currentSubjectId,
         line: lineNo,
-      });
+      };
+      chapters.push(chObj);
+      currentChapter = chObj;
       continue;
     }
 
@@ -970,10 +1015,59 @@ export function parseSdtf(
             definition,
             example,
             topic_slug: currentTopic ? currentTopic.slug : null,
+            chapter_id: currentChapterId,
             line: lineNo,
           });
         }
         continue;
+      }
+
+      const mGuide = GUIDE_START_RE.exec(rawLine);
+      if (mGuide) {
+        flushBlock();
+        const gParts = splitPipes(mGuide[1]!);
+        const gTitle = gParts[0] || 'Guide';
+        const gId =
+          gParts.length >= 2 && gParts[1]
+            ? slugify(gParts[1], 'guide')
+            : slugify(gTitle, 'guide');
+        activeGuide = {
+          id: gId,
+          title: gTitle,
+          line: lineNo,
+          lines: [],
+        };
+        continue;
+      }
+
+      if (currentSubject !== null && currentChapter === null && currentTopic === null) {
+        const mIcon = ICON_RE.exec(rawLine);
+        if (mIcon) {
+          flushBlock();
+          currentSubject.icon = mIcon[1]!.trim();
+          continue;
+        }
+        const mColor = COLOR_RE.exec(rawLine);
+        if (mColor) {
+          flushBlock();
+          currentSubject.color = mColor[1]!.trim();
+          continue;
+        }
+      }
+
+      const mDesc = DESC_RE.exec(rawLine);
+      if (mDesc) {
+        const descVal = mDesc[1]!.trim();
+        if (currentChapter !== null && currentTopic === null) {
+          flushBlock();
+          currentChapter.description = descVal;
+          continue;
+        }
+        if (currentSubject !== null && currentChapter === null && currentTopic === null) {
+          flushBlock();
+          currentSubject.description = descVal;
+          continue;
+        }
       }
     }
 
@@ -1511,6 +1605,7 @@ export function parseSdtf(
     }
   }
 
+  flushGuide();
   flushBlock();
 
   const existingMap = normalizeExistingHashes(options?.existingHashes);

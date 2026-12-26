@@ -286,11 +286,14 @@ export function ContentStudioView() {
 
     setSaving(true);
     try {
+      const isNewSubjectPackage =
+        scope === 'library' && liveParsed.subjects.length > 0;
       const result = await studioService.importSdtfBundle(
         sourceText,
         selectedSubjectId || null,
         selectedChapterId || null,
-        selectedTopicId || null
+        selectedTopicId || null,
+        isNewSubjectPackage ? { force_new_subject: true } : undefined
       );
 
       if (!result.ok) {
@@ -309,10 +312,14 @@ export function ContentStudioView() {
         result.created_chapters[0] ?? result.resolved_chapter_id ?? (selectedChapterId || null);
       const destSubjectId =
         result.created_subjects[0] ?? result.resolved_subject_id ?? (selectedSubjectId || null);
+      const createdCompleteMultiChapterSubject =
+        Boolean(result.created_subjects[0]) && result.created_chapters.length > 1;
 
       await refreshCatalog();
       if (destSubjectId) await loadSubjectDetail(destSubjectId);
-      if (destChapterId) await loadChapterDetail(destChapterId);
+      if (destChapterId && !createdCompleteMultiChapterSubject) {
+        await loadChapterDetail(destChapterId);
+      }
 
       pushToast({
         tone: 'success',
@@ -328,7 +335,9 @@ export function ContentStudioView() {
       setUnsavedGuard(null);
       setSourceText('');
       if (!skipAutoNavigate) {
-        if (destChapterId) {
+        if (createdCompleteMultiChapterSubject && destSubjectId) {
+          navigate({ view: 'subject', subjectId: destSubjectId });
+        } else if (destChapterId) {
           navigate({
             view: 'chapter',
             subjectId: destSubjectId,

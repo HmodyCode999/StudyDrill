@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import {
   Badge,
+  BidiText,
   Button,
+  IconBook,
   IconBooks,
   IconCode,
   IconEdit,
@@ -23,6 +25,7 @@ import {
 } from '@/engine/sdtf';
 import { cn } from '@/engine/theme';
 import type { QuestionType, SdtfParsedQuestion, SdtfParseResult } from '@/types';
+import { PackageOutlineTree } from './PackageOutlineTree';
 import { VisualQuestionCard } from './VisualQuestionCard';
 
 export interface VisualDocumentCanvasProps {
@@ -64,8 +67,23 @@ export function VisualDocumentCanvas({
   const [directEditMode, setDirectEditMode] = useState(defaultEditable && Boolean(onChangeSource));
   const [singleEditCardKey, setSingleEditCardKey] = useState<string | null>(null);
   const [editedCardKeys, setEditedCardKeys] = useState<Set<string>>(() => new Set());
+  const [selectedChapterId, setSelectedChapterId] = useState<string | null>(null);
+  const [selectedTopicSlug, setSelectedTopicSlug] = useState<string | null>(null);
   const internalFeedRef = useRef<HTMLDivElement | null>(null);
   const resolvedFeedRef = feedRef ?? internalFeedRef;
+
+  const isStructuredPackage = parsed.subjects.length > 0 || parsed.chapters.length > 1;
+
+  // Reset tree selection if selected chapter disappears after text edit
+  useEffect(() => {
+    if (
+      selectedChapterId !== null &&
+      !parsed.chapters.some((ch) => ch.id === selectedChapterId)
+    ) {
+      setSelectedChapterId(null);
+      setSelectedTopicSlug(null);
+    }
+  }, [parsed.chapters, selectedChapterId]);
 
   const sourceLines = useMemo(
     () => sourceText.replace(/\r\n/g, '\n').split('\n'),
@@ -106,10 +124,66 @@ export function VisualDocumentCanvas({
   const topicTitleMap = useMemo(() => {
     const map = new Map<string, string>();
     for (const topic of parsed.topics) {
-      map.set(topic.slug, topic.title);
+      if (topic.chapter_id) {
+        map.set(`${topic.chapter_id}::${topic.slug}`, topic.title);
+      }
+      if (!map.has(topic.slug)) {
+        map.set(topic.slug, topic.title);
+      }
     }
     return map;
   }, [parsed.topics]);
+
+  const activeChapterObj = useMemo(
+    () =>
+      selectedChapterId
+        ? parsed.chapters.find((ch) => ch.id === selectedChapterId) ?? null
+        : null,
+    [parsed.chapters, selectedChapterId]
+  );
+
+  const visibleTopics = useMemo(
+    () =>
+      parsed.topics.filter((topic) => {
+        if (selectedChapterId !== null && topic.chapter_id !== selectedChapterId) return false;
+        if (selectedTopicSlug !== null && topic.slug !== selectedTopicSlug) return false;
+        return true;
+      }),
+    [parsed.topics, selectedChapterId, selectedTopicSlug]
+  );
+
+  const visibleGlossary = useMemo(
+    () =>
+      parsed.glossary.filter((term) => {
+        if (selectedChapterId !== null && term.chapter_id !== selectedChapterId) return false;
+        if (selectedTopicSlug !== null && term.topic_slug !== selectedTopicSlug) return false;
+        return true;
+      }),
+    [parsed.glossary, selectedChapterId, selectedTopicSlug]
+  );
+
+  const visibleQuestions = useMemo(
+    () =>
+      parsed.questions
+        .map((q, originalIndex) => ({ q, originalIndex }))
+        .filter(({ q }) => {
+          if (selectedChapterId !== null && q.chapter_id !== selectedChapterId) return false;
+          if (selectedTopicSlug !== null && q.topic_slug !== selectedTopicSlug) return false;
+          return true;
+        }),
+    [parsed.questions, selectedChapterId, selectedTopicSlug]
+  );
+
+  const visibleGuides = useMemo(() => {
+    if (selectedTopicSlug !== null) return [];
+    const sourceChapters =
+      selectedChapterId !== null
+        ? parsed.chapters.filter((ch) => ch.id === selectedChapterId)
+        : parsed.chapters;
+    return sourceChapters.flatMap((ch) =>
+      (ch.guides ?? []).map((g) => ({ ...g, chapterName: ch.name }))
+    );
+  }, [parsed.chapters, selectedChapterId, selectedTopicSlug]);
 
   const canEdit = Boolean(onChangeSource);
   const isEditing = canEdit && directEditMode;
@@ -341,15 +415,45 @@ export function VisualDocumentCanvas({
         </div>
       ) : null}
 
-      {/* Visual Document Feed */}
+      {/* Visual Document Body (Optional Package Outline Tree + Feed) */}
       <div
-        ref={resolvedFeedRef}
-        onScroll={onFeedScroll}
         className={cn(
-          'sd-scroll-quiet min-h-0 flex-1 space-y-2.5 overflow-y-auto overflow-x-hidden pe-1',
-          !fillHeight && 'max-h-[540px]'
+          'flex min-h-0 flex-1 overflow-hidden',
+          isStructuredPackage ? 'flex-col gap-3 lg:flex-row' : 'flex-col'
         )}
       >
+        {isStructuredPackage ? (
+          <PackageOutlineTree
+            parsed={parsed}
+            selectedChapterId={selectedChapterId}
+            selectedTopicSlug={selectedTopicSlug}
+            onSelectAll={() => {
+              setSelectedChapterId(null);
+              setSelectedTopicSlug(null);
+              if (resolvedFeedRef.current) resolvedFeedRef.current.scrollTop = 0;
+            }}
+            onSelectChapter={(cid) => {
+              setSelectedChapterId(cid);
+              setSelectedTopicSlug(null);
+              if (resolvedFeedRef.current) resolvedFeedRef.current.scrollTop = 0;
+            }}
+            onSelectTopic={(cid, slug) => {
+              setSelectedChapterId(cid);
+              setSelectedTopicSlug(slug);
+              if (resolvedFeedRef.current) resolvedFeedRef.current.scrollTop = 0;
+            }}
+          />
+        ) : null}
+
+        {/* Visual Document Feed */}
+        <div
+          ref={resolvedFeedRef}
+          onScroll={onFeedScroll}
+          className={cn(
+            'sd-scroll-quiet min-h-0 flex-1 space-y-2.5 overflow-y-auto overflow-x-hidden pe-1',
+            !fillHeight && 'max-h-[540px]'
+          )}
+        >
         {!hasContent ? (
           <div className="flex flex-col items-center justify-center rounded-[14px] border border-hairline bg-surface-subtle/75 px-5 py-10 text-center">
             <span className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-[12px] bg-accent/12 text-accent">
@@ -367,8 +471,37 @@ export function VisualDocumentCanvas({
           </div>
         ) : (
           <>
-            {/* Declared Subject / Chapter Chips */}
-            {tab === 'all' && (parsed.subjects.length > 0 || parsed.chapters.length > 0) ? (
+            {/* Active Chapter Filter Banner when exploring a structured package */}
+            {activeChapterObj ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-accent/30 bg-accent/8 px-3 py-2 text-start">
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-semibold text-accent">
+                    {t('studio.packageTree.showingChapter', { name: activeChapterObj.name })}
+                  </p>
+                  {activeChapterObj.description ? (
+                    <p className="mt-0.5 text-[11px] text-ink-secondary">
+                      <BidiText>{activeChapterObj.description}</BidiText>
+                    </p>
+                  ) : null}
+                </div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setSelectedChapterId(null);
+                    setSelectedTopicSlug(null);
+                  }}
+                  className="h-7 shrink-0 px-2 text-xs"
+                >
+                  {t('studio.packageTree.showAllBtn')}
+                </Button>
+              </div>
+            ) : null}
+
+            {/* Declared Subject / Chapter Chips (for single-chapter files without outline tree) */}
+            {!isStructuredPackage &&
+            tab === 'all' &&
+            (parsed.subjects.length > 0 || parsed.chapters.length > 0) ? (
               <div className="flex flex-wrap gap-1.5">
                 {parsed.subjects.map((sub) => (
                   <button
@@ -396,10 +529,37 @@ export function VisualDocumentCanvas({
               </div>
             ) : null}
 
+            {/* Chapter Study Guides Preview Cards */}
+            {tab === 'all' && visibleGuides.length > 0 ? (
+              <div className="space-y-1.5">
+                {visibleGuides.map((guide, gIdx) => (
+                  <details
+                    key={`${guide.id}-${guide.line}-${gIdx}`}
+                    className="rounded-[12px] border border-info/30 bg-info/6 px-3 py-2 text-start text-xs"
+                  >
+                    <summary className="flex cursor-pointer list-none items-center justify-between gap-2 font-semibold text-ink">
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <IconBook size={14} className="shrink-0 text-info" />
+                        <span className="truncate">
+                          <BidiText>{guide.title}</BidiText>
+                        </span>
+                      </span>
+                      <Badge tone="info" className="shrink-0 text-[10px]">
+                        {t('studio.packageTree.studyGuideLabel')}
+                      </Badge>
+                    </summary>
+                    <pre className="mt-2 max-h-48 overflow-y-auto whitespace-pre-wrap rounded-[8px] border border-hairline bg-surface-card p-2.5 font-sans text-xs leading-relaxed text-ink-secondary">
+                      {guide.content}
+                    </pre>
+                  </details>
+                ))}
+              </div>
+            ) : null}
+
             {/* Topics & Primers */}
-            {(tab === 'all' || tab === 'topics') && parsed.topics.length > 0 ? (
+            {(tab === 'all' || tab === 'topics') && visibleTopics.length > 0 ? (
               <div className="space-y-2">
-                {parsed.topics.map((topic) => {
+                {visibleTopics.map((topic) => {
                   const isTopicActive = activeLine === topic.line;
                   const topicEditKey = `topic:${topic.slug}`;
                   const isTopicModified = editedCardKeys.has(topicEditKey);
@@ -520,9 +680,9 @@ export function VisualDocumentCanvas({
             ) : null}
 
             {/* Glossary Terms */}
-            {(tab === 'all' || tab === 'glossary') && parsed.glossary.length > 0 ? (
+            {(tab === 'all' || tab === 'glossary') && visibleGlossary.length > 0 ? (
               <div className="space-y-1.5">
-                {parsed.glossary.map((term, idx) => {
+                {visibleGlossary.map((term, idx) => {
                   const isTermActive = activeLine === term.line;
                   const termEditKey = `term:${term.line}-${idx}`;
                   const isTermModified = editedCardKeys.has(termEditKey);
@@ -630,25 +790,33 @@ export function VisualDocumentCanvas({
             ) : null}
 
             {/* Interactive / Directly Editable Question Cards */}
-            {(tab === 'all' || tab === 'questions') && parsed.questions.length > 0 ? (
+            {(tab === 'all' || tab === 'questions') && visibleQuestions.length > 0 ? (
               <div className="space-y-2.5">
-                {parsed.questions.slice(0, 120).map((q, index) => {
+                {visibleQuestions.slice(0, 120).map(({ q, originalIndex }) => {
                   const isQuestionActive =
                     activeLine !== null &&
                     activeLine >= q.start_line &&
                     activeLine <= q.end_line;
-                  const cardKey = q.id ? `q-id:${q.id}` : `q-idx:${index}`;
+                  const cardKey = q.id ? `q-id:${q.id}` : `q-idx:${originalIndex}`;
                   const isSingleEdit = !isEditing && singleEditCardKey === cardKey;
+                  const scopedTopicKey = q.topic_slug
+                    ? q.chapter_id
+                      ? `${q.chapter_id}::${q.topic_slug}`
+                      : q.topic_slug
+                    : null;
                   return (
                     <VisualQuestionCard
-                      key={`${q.id ?? q.start_line}-${index}`}
+                      key={`${q.id ?? q.start_line}-${originalIndex}`}
                       question={q}
-                      index={index}
+                      index={originalIndex}
                       sourceLines={sourceLines}
                       isActive={isQuestionActive}
                       isModified={editedCardKeys.has(cardKey)}
                       topicTitle={
-                        q.topic_slug ? topicTitleMap.get(q.topic_slug) ?? q.topic_slug : null
+                        scopedTopicKey
+                          ? topicTitleMap.get(scopedTopicKey) ??
+                            (q.topic_slug ? topicTitleMap.get(q.topic_slug) ?? q.topic_slug : null)
+                          : null
                       }
                       revealAllFeedback={revealAllFeedback}
                       editable={isEditing || isSingleEdit}
@@ -660,15 +828,17 @@ export function VisualDocumentCanvas({
                       onExitSingleEdit={
                         isSingleEdit ? () => setSingleEditCardKey(null) : undefined
                       }
-                      onUpdateQuestion={(orig, upd) => handleUpdateQuestion(orig, upd, index)}
+                      onUpdateQuestion={(orig, upd) =>
+                        handleUpdateQuestion(orig, upd, originalIndex)
+                      }
                       onDeleteQuestion={handleDeleteQuestion}
                       onJumpToLine={onJumpToLine}
                     />
                   );
                 })}
-                {parsed.questions.length > 120 ? (
+                {visibleQuestions.length > 120 ? (
                   <div className="rounded-[10px] border border-hairline bg-surface-subtle/60 py-2.5 text-center text-xs text-ink-muted">
-                    {t('studio.livePreview.truncatedNotice', { total: parsed.questions.length })}
+                    {t('studio.livePreview.truncatedNotice', { total: visibleQuestions.length })}
                   </div>
                 ) : null}
               </div>
@@ -698,6 +868,7 @@ export function VisualDocumentCanvas({
             ) : null}
           </>
         )}
+        </div>
       </div>
     </div>
   );

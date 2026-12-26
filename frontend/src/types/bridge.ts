@@ -60,6 +60,7 @@ import type {
   PromptBuildResult,
   PromptMode,
   SdtfExportResult,
+  SdtfImportBundleOptions,
   SdtfImportResult,
   SdtfParseResult,
   SdtfSyncResult,
@@ -295,7 +296,8 @@ export interface PyWebViewBridgeApi {
     text: string,
     target_subject_id?: string | null,
     target_chapter_id?: string | null,
-    target_topic_id?: string | null
+    target_topic_id?: string | null,
+    options?: SdtfImportBundleOptions | null
   ): Promise<ApiEnvelope<SdtfImportResult>>;
 
   // AI.md & Prompt Builder

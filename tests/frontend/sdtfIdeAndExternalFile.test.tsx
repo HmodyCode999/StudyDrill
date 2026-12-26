@@ -640,4 +640,142 @@ describe('Round 2 UX Polish: Exhaustive Diagnostics, Bottom Statusbar, Direct Ed
       );
     });
   });
+
+  it('displays an interactive Package Outline Tree and imports multi-chapter subject packages as an independent subject with selective chapters', async () => {
+    const packageSdtf = [
+      '# Subject: بيانات ضخمة | Big Data | IS303 | bigdata',
+      'Icon: database',
+      'Color: #10b981',
+      'Desc: حزمة المادة الكاملة',
+      '',
+      '## Chapter: الفصل الأول: هادوب | Hadoop | pkg-ch1',
+      'Desc: مقدمة HDFS',
+      '<<<Guide: شرح Hadoop السريع',
+      '# Hadoop',
+      'HDFS يخزن الملفات على كتل موزعة.',
+      '>>>',
+      '',
+      '### Topic: HDFS Basics | hdfs',
+      'Term: NameNode | العقدة الرئيسية | تدير الميتاداتا',
+      '',
+      'HDFS replicates blocks across nodes.',
+      '*A: True',
+      'B: False',
+      '',
+      '## Chapter: الفصل الثاني: سبارك | Spark | pkg-ch2',
+      '### Topic: Spark Core | spark-core',
+      'Term: RDD | مجموعة موزعة | بنية بيانات في الذاكرة',
+      '',
+      'Spark processes data primarily in memory.',
+      '*A: True',
+      'B: False',
+    ].join('\n');
+
+    const importSpy = vi.fn(async () => ({
+      ok: true as const,
+      data: {
+        ok: true,
+        source_format: 'sdtf' as const,
+        created_subjects: ['bigdata-copy'],
+        created_chapters: ['pkg-ch2-copy'],
+        created_topics: ['spark-core-copy'],
+        created_questions: ['q-spark-1'],
+        resolved_subject_id: 'bigdata-copy',
+        resolved_chapter_id: 'pkg-ch2-copy',
+        primers_upserted: 0,
+        glossary_upserted: 1,
+        guides_upserted: 0,
+        errors: [],
+        warnings: [],
+      },
+      error: null,
+    }));
+
+    bridgeClient.setTransport({
+      import_sdtf_bundle: importSpy,
+      list_subjects: vi.fn(async () => ({ ok: true as const, data: SAMPLE_SUBJECTS, error: null })),
+      list_chapters: vi.fn(async () => ({ ok: true as const, data: SAMPLE_CHAPTERS, error: null })),
+      get_subject: vi.fn(async () => ({
+        ok: true as const,
+        data: { ...SAMPLE_SUBJECTS[0]!, id: 'bigdata-copy', name: 'بيانات ضخمة', chapters: [] },
+        error: null,
+      })),
+      ping: vi.fn(async () => ({
+        ok: true as const,
+        data: {
+          status: 'ok' as const,
+          app_version: '3.1.0',
+          db_path: 'test.db',
+          journal_mode: 'wal',
+          counts: { subjects: 2, chapters: 2, topics: 2, primers: 0, glossary_terms: 1, questions: 2 },
+        },
+        error: null,
+      })),
+      list_lifecycle_items: vi.fn(async () => ({
+        ok: true as const,
+        data: { status: 'trashed' as const, subjects: [], chapters: [], topics: [], questions: [], glossary_terms: [] },
+        error: null,
+      })),
+    } as unknown as PyWebViewBridgeApi);
+
+    useCatalogStore.setState({
+      hydrated: true,
+      subjects: SAMPLE_SUBJECTS,
+      chapters: SAMPLE_CHAPTERS,
+      chaptersBySubject: { net305: SAMPLE_CHAPTERS },
+    });
+    useUIStore.getState().openExternalFile({
+      path: 'C:\\Users\\Student\\Desktop\\bigdata_package.sdtf',
+      filename: 'bigdata_package.sdtf',
+      directory: 'C:\\Users\\Student\\Desktop',
+      content: packageSdtf,
+      readonly: false,
+      mtime_ms: Date.now(),
+      size_bytes: packageSdtf.length,
+    });
+
+    render(<ExternalFileView />);
+
+    // Package Outline Tree renders automatically with both chapters
+    expect(screen.getByTestId('sdtf-package-tree')).toBeInTheDocument();
+    expect(screen.getByTestId('package-tree-chapter-pkg-ch1')).toBeInTheDocument();
+    expect(screen.getByTestId('package-tree-chapter-pkg-ch2')).toBeInTheDocument();
+    expect(screen.getByText('HDFS replicates blocks across nodes.')).toBeInTheDocument();
+    expect(screen.getByText('Spark processes data primarily in memory.')).toBeInTheDocument();
+
+    // Clicking Chapter 2 in the tree filters the visual feed to Chapter 2 only
+    fireEvent.click(screen.getByTestId('package-tree-chapter-pkg-ch2'));
+    expect(screen.queryByText('HDFS replicates blocks across nodes.')).not.toBeInTheDocument();
+    expect(screen.getByText('Spark processes data primarily in memory.')).toBeInTheDocument();
+
+    // Open Add-to-Library dialog -> auto-detects Subject Package with chapter checkboxes
+    fireEvent.click(screen.getAllByRole('button', { name: /إضافة إلى مكتبتي/ })[0]!);
+    const checklist = await screen.findByTestId('package-chapter-checklist');
+    const checkboxes = checklist.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+    expect(checkboxes).toHaveLength(2);
+    // Uncheck Chapter 1 so only Chapter 2 is imported
+    fireEvent.click(checkboxes[0]!);
+
+    fireEvent.click(screen.getByRole('button', { name: /استيراد المادة للمكتبة/ }));
+
+    await waitFor(() => {
+      expect(importSpy).toHaveBeenCalledWith(
+        packageSdtf,
+        null,
+        null,
+        null,
+        expect.objectContaining({
+          force_new_subject: true,
+          selected_chapter_ids: ['pkg-ch2'],
+          subject_overrides: expect.objectContaining({
+            name: 'بيانات ضخمة',
+            code: 'IS303',
+            icon: 'database',
+            color: '#10b981',
+            description: 'حزمة المادة الكاملة',
+          }),
+        })
+      );
+    });
+  });
 });

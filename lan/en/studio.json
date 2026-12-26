@@ -156,7 +156,32 @@
       "confirmAddBtn": "Import Copy to Library",
       "addedToLibraryTitle": "Added copy to your library",
       "addedToLibraryDesc": "Imported {questions} question(s) and {topics} topic(s) successfully.",
-      "openInLibraryBtn": "Open Chapter"
+      "addedPackageDesc": "Created {chapters} chapter(s), {topics} topic(s), and {questions} question(s) successfully.",
+      "openInLibraryBtn": "Open Chapter",
+      "openSubjectInLibraryBtn": "Open Subject",
+      "packageDialogTitle": "Import Subject Package",
+      "packageDialogDesc": "This file contains a structured subject with its chapters and topics. Import it as an independent new subject in one click, or add selected chapters to an existing subject.",
+      "packageBadge": "Subject Package",
+      "packageChaptersCount": "{count} chapters",
+      "packageGuidesCount": "{count} guides",
+      "packageModeNewSubject": "New Complete Subject",
+      "packageModeExistingSubject": "Add Chapters to Existing Subject",
+      "packageSelectChaptersLabel": "Chapters to import ({selected} of {total})",
+      "packageSelectAll": "Select all",
+      "packageClearAll": "Clear",
+      "packageNewCopyNote": "StudyDrill creates a completely independent subject copy with all selected chapters and guides without modifying any existing subject.",
+      "packageConfirmNewSubject": "Import Subject to Library",
+      "packageConfirmAddChapters": "Add Selected Chapters"
+    },
+    "packageTree": {
+      "title": "Package Outline",
+      "allChapters": "All chapters ({count})",
+      "chaptersCount": "{count} ch",
+      "guidesCount": "{count} guide(s)",
+      "questionsShort": "{count} Q",
+      "showingChapter": "Viewing chapter: {name}",
+      "showAllBtn": "Show all",
+      "studyGuideLabel": "Study Guide"
     },
     "livePreview": {
       "title": "Preview",

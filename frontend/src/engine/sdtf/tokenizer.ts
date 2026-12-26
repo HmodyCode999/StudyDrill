@@ -52,7 +52,9 @@ const FENCE_RE = /^\s*```[A-Za-z0-9_-]*\s*$/;
 const SEPARATOR_RE = /^\s*-{3,}\s*$/;
 const HEADER_RE = /^(\s*#{1,3}\s*(?:Subject|Chapter|Topic)\s*:)(\s*)(.*)$/i;
 const ID_TAG_RE = /^(\s*)(\[@id\s*:[^\]]*\])(\s*)$/i;
-const PRIMER_DIRECTIVE_RE = /^(\s*)(Summary|Point|Compare|Term)(\s*:)(\s*)(.*)$/i;
+const PRIMER_DIRECTIVE_RE = /^(\s*)(Summary|Point|Compare|Term|Icon|Color|Desc)(\s*:)(\s*)(.*)$/i;
+const GUIDE_START_RE = /^(\s*)(<<<Guide\s*:)(\s*)(.*)$/i;
+const GUIDE_END_RE = /^(\s*)(>>>)(\s*)$/;
 const QUESTION_META_RE = /^(\s*)(Explain|Hint|Ref|Tags|Source)(\s*:)(\s*)(.*)$/i;
 const ANS_DIRECTIVE_RE = /^(\s*)(Ans|Answer)(\s*:)(\s*)(.*)$/i;
 const Q_PREFIX_RE = /^(\s*)(Q\s*:)(\s*)(.*)$/;
@@ -158,6 +160,7 @@ export function tokenizeSdtfDocument(
   let hasPrompt = false;
   let hasBodyOrMeta = false;
   let inExplainContinuation = false;
+  let inGuideBlock = false;
 
   return lines.map((raw, idx) => {
     const lineNumber = idx + 1;
@@ -170,6 +173,45 @@ export function tokenizeSdtfDocument(
 
     const stripped = raw.trim();
     const tokens: SdtfToken[] = [];
+
+    if (inGuideBlock) {
+      const mGuideEnd = GUIDE_END_RE.exec(raw);
+      if (mGuideEnd) {
+        inGuideBlock = false;
+        let cursor = 0;
+        cursor = pushToken(tokens, 'plain', mGuideEnd[1]!, cursor);
+        cursor = pushToken(tokens, 'fence', mGuideEnd[2]!, cursor);
+        pushToken(tokens, 'plain', mGuideEnd[3]!, cursor);
+      } else {
+        pushToken(tokens, 'directive-value', raw, 0);
+      }
+      return {
+        lineNumber,
+        raw,
+        tokens: applyDiagnosticsToTokens(tokens, lineDiags, raw.length),
+        severity,
+      };
+    }
+
+    const mGuideStart = GUIDE_START_RE.exec(raw);
+    if (mGuideStart) {
+      inQuestionBlock = false;
+      hasPrompt = false;
+      hasBodyOrMeta = false;
+      inExplainContinuation = false;
+      inGuideBlock = true;
+      let cursor = 0;
+      cursor = pushToken(tokens, 'plain', mGuideStart[1]!, cursor);
+      cursor = pushToken(tokens, 'fence', mGuideStart[2]!, cursor);
+      cursor = pushToken(tokens, 'plain', mGuideStart[3]!, cursor);
+      pushToken(tokens, 'header-title', mGuideStart[4]!, cursor);
+      return {
+        lineNumber,
+        raw,
+        tokens: applyDiagnosticsToTokens(tokens, lineDiags, raw.length),
+        severity,
+      };
+    }
 
     if (!stripped) {
       inQuestionBlock = false;

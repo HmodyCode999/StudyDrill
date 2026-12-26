@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -264,10 +264,33 @@ def serialize_chapter(
         name = _escape_pipe(chapter["name"])
         name_en = _escape_pipe(chapter["name_en"])
         cid = _escape_pipe(chapter["id"])
-        if name_en:
-            sections.append(f"## Chapter: {name} | {name_en} | {cid}")
-        else:
-            sections.append(f"## Chapter: {name} | {cid}")
+        ch_header_lines: list[str] = [
+            f"## Chapter: {name} | {name_en} | {cid}" if name_en else f"## Chapter: {name} | {cid}"
+        ]
+        ch_desc = str(chapter.get("description") or "").strip().replace("\r\n", " ").replace("\n", " ")
+        if ch_desc:
+            ch_header_lines.append(f"Desc: {ch_desc}")
+        sections.append("\n".join(ch_header_lines))
+
+        # Chapter-level Markdown Study Guides (stored in chapter.meta.study_guides)
+        raw_guides = (chapter.get("meta") or {}).get("study_guides")
+        if isinstance(raw_guides, list):
+            for entry in raw_guides:
+                if not isinstance(entry, dict):
+                    continue
+                g_title = str(entry.get("title") or "").strip()
+                g_content = str(entry.get("content") or "").strip()
+                if not g_title or not g_content:
+                    continue
+                escaped_lines = [
+                    (line.replace(">>>", r"\>>>", 1) if line.lstrip().startswith(">>>") else line)
+                    for line in g_content.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+                ]
+                sections.append(
+                    f"<<<Guide: {_escape_pipe(g_title)}\n"
+                    + "\n".join(escaped_lines)
+                    + "\n>>>"
+                )
 
     # Chapter-level glossary terms with no specific topic appear before the first topic header
     all_terms = grepo.list_terms(chapter_id=chapter_id, status="active")
@@ -335,7 +358,17 @@ def serialize_subject(
         name_en = _escape_pipe(subject["name_en"])
         code = _escape_pipe(subject["code"])
         sid = _escape_pipe(subject["id"])
-        sections.append(f"# Subject: {name} | {name_en} | {code} | {sid}")
+        sub_header_lines: list[str] = [f"# Subject: {name} | {name_en} | {code} | {sid}"]
+        icon_val = str(subject.get("icon") or "").strip()
+        color_val = str(subject.get("color") or "").strip()
+        desc_val = str(subject.get("description") or "").strip().replace("\r\n", " ").replace("\n", " ")
+        if icon_val:
+            sub_header_lines.append(f"Icon: {icon_val}")
+        if color_val:
+            sub_header_lines.append(f"Color: {color_val}")
+        if desc_val:
+            sub_header_lines.append(f"Desc: {desc_val}")
+        sections.append("\n".join(sub_header_lines))
 
     for chapter in catalog.list_chapters(subject_id=subject_id, status="active"):
         ch_text = serialize_chapter(
@@ -702,6 +735,26 @@ def sync_sdtf_to_scope(
     }
 
 
+def _build_guide_entries(raw_guides: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    now = _utc_now()
+    entries: list[dict[str, Any]] = []
+    for g in raw_guides:
+        title = str(g.get("title") or "").strip()
+        content = str(g.get("content") or "").strip()
+        if not title or not content:
+            continue
+        entries.append(
+            {
+                "id": f"guide-{uuid.uuid4().hex[:10]}",
+                "title": title,
+                "content": content,
+                "stripImages": True,
+                "updatedAt": now,
+            }
+        )
+    return entries
+
+
 def import_sdtf_bundle(
     db: DatabaseManager,
     raw_text: str,
@@ -709,11 +762,16 @@ def import_sdtf_bundle(
     target_subject_id: str | None = None,
     target_chapter_id: str | None = None,
     target_topic_id: str | None = None,
+    force_new_subject: bool = False,
+    force_new_chapters: bool = False,
+    selected_chapter_ids: Sequence[str] | None = None,
+    subject_overrides: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Import a multi-level ``SDTF v1`` bundle creating subjects/chapters/topics as declared.
 
-    Used by Content Studio when creating a new subject, a new chapter, or adding content
-    into an existing chapter/topic.
+    Used by Content Studio and External `.sdtf` Package Import when creating a new subject,
+    importing a full shared subject package (preserving metadata, chapters, guides, primers,
+    glossary, and questions), or adding content into an existing subject/chapter/topic.
     """
     catalog = CatalogRepository(db)
     qrepo = QuestionRepository(db)
@@ -733,9 +791,39 @@ def import_sdtf_bundle(
             "resolved_chapter_id": None,
             "primers_upserted": 0,
             "glossary_upserted": 0,
+            "guides_upserted": 0,
             "errors": parsed["errors"],
             "warnings": parsed["warnings"],
         }
+
+    selected_ch_set: set[str] | None = (
+        {str(cid) for cid in selected_chapter_ids if str(cid).strip()}
+        if selected_chapter_ids is not None
+        else None
+    )
+    overrides = dict(subject_overrides) if subject_overrides else {}
+    must_create_fresh_chapters = bool(force_new_subject or force_new_chapters)
+
+    chapters_to_import = (
+        [ch for ch in parsed["chapters"] if ch["id"] in selected_ch_set]
+        if selected_ch_set is not None
+        else list(parsed["chapters"])
+    )
+    topics_to_import = (
+        [t for t in parsed["topics"] if t.get("chapter_id") is None or t["chapter_id"] in selected_ch_set]
+        if selected_ch_set is not None
+        else list(parsed["topics"])
+    )
+    glossary_to_import = (
+        [g for g in parsed["glossary"] if g.get("chapter_id") is None or g["chapter_id"] in selected_ch_set]
+        if selected_ch_set is not None
+        else list(parsed["glossary"])
+    )
+    questions_to_import = (
+        [q for q in parsed["questions"] if q.get("chapter_id") is None or q["chapter_id"] in selected_ch_set]
+        if selected_ch_set is not None
+        else list(parsed["questions"])
+    )
 
     created_subjects: list[str] = []
     created_chapters: list[str] = []
@@ -743,25 +831,49 @@ def import_sdtf_bundle(
     created_questions: list[str] = []
     primers_upserted = 0
     glossary_upserted = 0
+    guides_upserted = 0
 
     with db.transaction():
         # Resolve or create active subjects (never silently dump into trashed/archived subjects)
         subject_map: dict[str, str] = {}
-        active_subject_id = target_subject_id
-        for sub in parsed["subjects"]:
-            existing = catalog.get_subject(sub["id"])
-            if existing is not None and existing["status"] == "active":
-                sid = existing["id"]
+        active_subject_id = None if force_new_subject else target_subject_id
+
+        if force_new_subject and not parsed["subjects"]:
+            sub_name = str(overrides.get("name") or "").strip() or "New Subject"
+            created_s = catalog.create_subject(
+                subject_id=None,
+                name=sub_name,
+                name_en=str(overrides.get("name_en") or ""),
+                code=str(overrides.get("code") or ""),
+                description=str(overrides.get("description") or ""),
+                icon=str(overrides.get("icon") or "book"),
+                color=str(overrides.get("color") or "#6366f1"),
+            )
+            created_subjects.append(created_s["id"])
+            active_subject_id = created_s["id"]
+
+        for sub_idx, sub in enumerate(parsed["subjects"]):
+            if target_subject_id is not None and not force_new_subject:
+                # Caller explicitly targeted an existing subject -> route package chapters into it
+                sid = target_subject_id
             else:
-                preferred_sid = sub["id"] if existing is None else None
-                created_s = catalog.create_subject(
-                    subject_id=preferred_sid,
-                    name=sub["name"],
-                    name_en=sub.get("name_en", ""),
-                    code=sub.get("code", ""),
-                )
-                created_subjects.append(created_s["id"])
-                sid = created_s["id"]
+                existing = catalog.get_subject(sub["id"])
+                if not force_new_subject and existing is not None and existing["status"] == "active":
+                    sid = existing["id"]
+                else:
+                    use_overrides = overrides if sub_idx == 0 else {}
+                    preferred_sid = sub["id"] if (existing is None and not force_new_subject) else None
+                    created_s = catalog.create_subject(
+                        subject_id=preferred_sid,
+                        name=str(use_overrides.get("name") or sub["name"]),
+                        name_en=str(use_overrides.get("name_en", sub.get("name_en", ""))),
+                        code=str(use_overrides.get("code", sub.get("code", ""))),
+                        description=str(use_overrides.get("description", sub.get("description", ""))),
+                        icon=str(use_overrides.get("icon") or sub.get("icon") or "book"),
+                        color=str(use_overrides.get("color") or sub.get("color") or "#6366f1"),
+                    )
+                    created_subjects.append(created_s["id"])
+                    sid = created_s["id"]
             subject_map[sub["id"]] = sid
             if active_subject_id is None:
                 active_subject_id = sid
@@ -795,40 +907,71 @@ def import_sdtf_bundle(
         # Resolve or create active chapters (never reuse trashed/archived or cross-subject chapters)
         chapter_map: dict[str, str] = {}
         active_chapter_id = target_chapter_id
-        for ch_decl in parsed["chapters"]:
-            sid = subject_map.get(ch_decl["subject_id"]) if ch_decl.get("subject_id") else active_subject_id
+        for ch_decl in chapters_to_import:
+            sid = (
+                subject_map.get(ch_decl["subject_id"])
+                if ch_decl.get("subject_id") and ch_decl["subject_id"] in subject_map
+                else active_subject_id
+            )
             if not sid:
                 sid = _ensure_general_subject()
                 active_subject_id = sid
             existing_ch = catalog.get_chapter(ch_decl["id"])
             can_reuse_chapter = (
-                existing_ch is not None
+                not must_create_fresh_chapters
+                and existing_ch is not None
                 and existing_ch["status"] == "active"
                 and existing_ch["subject_id"] == sid
             )
+            ch_guides = _build_guide_entries(ch_decl.get("guides") or [])
             if can_reuse_chapter:
                 assert existing_ch is not None
                 cid = existing_ch["id"]
+                if ch_guides:
+                    merged_meta = dict(existing_ch.get("meta") or {})
+                    existing_guides = list(merged_meta.get("study_guides") or [])
+                    seen_pairs = {
+                        (str(g.get("title", "")).strip(), str(g.get("content", "")).strip())
+                        for g in existing_guides
+                        if isinstance(g, dict)
+                    }
+                    added_guides = [
+                        g
+                        for g in ch_guides
+                        if (g["title"], g["content"]) not in seen_pairs
+                    ]
+                    if added_guides:
+                        merged_meta["study_guides"] = [*existing_guides, *added_guides]
+                        catalog.update_chapter(cid, meta=merged_meta)
+                        guides_upserted += len(added_guides)
             else:
-                preferred_cid = ch_decl["id"] if existing_ch is None else None
+                preferred_cid = (
+                    ch_decl["id"]
+                    if (existing_ch is None and not must_create_fresh_chapters)
+                    else None
+                )
+                ch_meta = {"study_guides": ch_guides} if ch_guides else None
                 created_c = catalog.create_chapter(
                     subject_id=sid,
                     chapter_id=preferred_cid,
                     name=ch_decl["name"],
                     name_en=ch_decl.get("name_en", ""),
+                    description=ch_decl.get("description", ""),
+                    meta=ch_meta,
                 )
                 created_chapters.append(created_c["id"])
+                guides_upserted += len(ch_guides)
                 cid = created_c["id"]
             chapter_map[ch_decl["id"]] = cid
             if active_chapter_id is None:
                 active_chapter_id = cid
 
-        if active_chapter_id is None and (parsed["topics"] or parsed["questions"] or parsed["glossary"]):
+        if active_chapter_id is None and (topics_to_import or questions_to_import or glossary_to_import):
             if not active_subject_id:
                 active_subject_id = _ensure_general_subject()
             inferred_ch_name = (
-                parsed["topics"][0]["title"]
-                if parsed["topics"]
+                topics_to_import[0]["title"]
+                if topics_to_import
                 else "فصل جديد"
             )
             created_auto_ch = catalog.create_chapter(
@@ -840,7 +983,7 @@ def import_sdtf_bundle(
 
         # Resolve or create active topics and primers (never dump into trashed/archived topics)
         topic_map: dict[tuple[str, str], str] = {}
-        for t_decl in parsed["topics"]:
+        for t_decl in topics_to_import:
             cid = chapter_map.get(t_decl["chapter_id"]) if t_decl.get("chapter_id") else active_chapter_id
             if not cid:
                 raise ValueError("Topic header has no resolvable chapter")
@@ -876,10 +1019,11 @@ def import_sdtf_bundle(
                 raise KeyError(f"Chapter not found: {cid!r}")
             return str(ch_row["subject_id"])
 
-        # Upsert glossary
-        for g_decl in parsed["glossary"]:
-            cid = active_chapter_id
-            assert cid is not None
+        # Upsert glossary (strictly scoped to each term's declared chapter_id!)
+        for g_decl in glossary_to_import:
+            cid = chapter_map.get(g_decl["chapter_id"]) if g_decl.get("chapter_id") else active_chapter_id
+            if cid is None:
+                continue
             g_tid: str | None = target_topic_id
             if g_decl.get("topic_slug"):
                 g_tid = topic_map.get((cid, g_decl["topic_slug"]))
@@ -903,9 +1047,10 @@ def import_sdtf_bundle(
             glossary_upserted += 1
 
         # Insert questions
-        for q_decl in parsed["questions"]:
+        for q_decl in questions_to_import:
             cid = chapter_map.get(q_decl["chapter_id"]) if q_decl.get("chapter_id") else active_chapter_id
-            assert cid is not None
+            if cid is None:
+                continue
             sid = _chapter_subject(cid)
             q_tid: str | None = target_topic_id
             if q_decl.get("topic_slug"):
@@ -920,7 +1065,11 @@ def import_sdtf_bundle(
 
             safe_qid = (
                 q_decl["id"]
-                if q_decl.get("id") and qrepo.get_question(q_decl["id"]) is None
+                if (
+                    not must_create_fresh_chapters
+                    and q_decl.get("id")
+                    and qrepo.get_question(q_decl["id"]) is None
+                )
                 else None
             )
             created_q = qrepo.create_question(
@@ -956,6 +1105,7 @@ def import_sdtf_bundle(
         "resolved_chapter_id": active_chapter_id,
         "primers_upserted": primers_upserted,
         "glossary_upserted": glossary_upserted,
+        "guides_upserted": guides_upserted,
         "errors": [],
         "warnings": parsed["warnings"],
     }

@@ -50,8 +50,12 @@ export const studioService = {
     text: string,
     targetSubjectId?: string | null,
     targetChapterId?: string | null,
-    targetTopicId?: string | null
-  ) => bridge.importSdtfBundle(text, targetSubjectId, targetChapterId, targetTopicId),
+    targetTopicId?: string | null,
+    options?: import('@/types').SdtfImportBundleOptions | null
+  ) =>
+    options !== undefined
+      ? bridge.importSdtfBundle(text, targetSubjectId, targetChapterId, targetTopicId, options)
+      : bridge.importSdtfBundle(text, targetSubjectId, targetChapterId, targetTopicId),
 
   consumePendingExternalFile: () => bridge.consumePendingExternalFile(),
   openExternalSdtf: (filePath?: string | null) => bridge.openExternalSdtf(filePath),

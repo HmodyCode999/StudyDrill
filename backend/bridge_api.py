@@ -895,7 +895,17 @@ class BridgeAPI:
         target_subject_id: str | None = None,
         target_chapter_id: str | None = None,
         target_topic_id: str | None = None,
+        options: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        opts = options if isinstance(options, dict) else {}
+        selected_raw = opts.get("selected_chapter_ids")
+        selected_chapter_ids = (
+            [str(cid) for cid in selected_raw]
+            if isinstance(selected_raw, list)
+            else None
+        )
+        overrides_raw = opts.get("subject_overrides")
+        subject_overrides = overrides_raw if isinstance(overrides_raw, dict) else None
         return self._run(
             lambda: import_sdtf_bundle(
                 self._db,
@@ -903,6 +913,10 @@ class BridgeAPI:
                 target_subject_id=target_subject_id,
                 target_chapter_id=target_chapter_id,
                 target_topic_id=target_topic_id,
+                force_new_subject=bool(opts.get("force_new_subject", False)),
+                force_new_chapters=bool(opts.get("force_new_chapters", False)),
+                selected_chapter_ids=selected_chapter_ids,
+                subject_overrides=subject_overrides,
             )
         )
 

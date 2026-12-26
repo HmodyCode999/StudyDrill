@@ -31,6 +31,16 @@ export interface SdtfParsedSubject {
   name: string;
   name_en: string;
   code: string;
+  icon?: string;
+  color?: string;
+  description?: string;
+  line: number;
+}
+
+export interface SdtfParsedGuide {
+  id: string;
+  title: string;
+  content: string;
   line: number;
 }
 
@@ -38,6 +48,8 @@ export interface SdtfParsedChapter {
   id: string;
   name: string;
   name_en: string;
+  description?: string;
+  guides?: SdtfParsedGuide[];
   subject_id: string | null;
   line: number;
 }
@@ -63,6 +75,7 @@ export interface SdtfParsedGlossary {
   definition: string;
   example: string;
   topic_slug: string | null;
+  chapter_id?: string | null;
   line: number;
 }
 
@@ -141,6 +154,20 @@ export interface SdtfSyncResult {
   warnings: SdtfDiagnostic[];
 }
 
+export interface SdtfImportBundleOptions {
+  force_new_subject?: boolean;
+  force_new_chapters?: boolean;
+  selected_chapter_ids?: string[] | null;
+  subject_overrides?: {
+    name?: string;
+    name_en?: string;
+    code?: string;
+    icon?: string;
+    color?: string;
+    description?: string;
+  } | null;
+}
+
 export interface SdtfImportResult {
   ok: boolean;
   source_format: SdtfSourceFormat;
@@ -152,6 +179,7 @@ export interface SdtfImportResult {
   resolved_chapter_id?: string | null;
   primers_upserted: number;
   glossary_upserted: number;
+  guides_upserted?: number;
   errors: SdtfDiagnostic[];
   warnings: SdtfDiagnostic[];
 }

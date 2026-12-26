@@ -156,7 +156,32 @@
       "confirmAddBtn": "إضافة النسخة للبرنامج",
       "addedToLibraryTitle": "تمت إضافة النسخة إلى مكتبتك",
       "addedToLibraryDesc": "تمت إضافة {questions} سؤال و {topics} موضوع بنجاح.",
-      "openInLibraryBtn": "فتح الفصل"
+      "addedPackageDesc": "تم إنشاء {chapters} فصل و {topics} موضوع و {questions} سؤال بنجاح.",
+      "openInLibraryBtn": "فتح الفصل",
+      "openSubjectInLibraryBtn": "فتح المادة",
+      "packageDialogTitle": "استيراد حزمة مادة كاملة",
+      "packageDialogDesc": "يحتوي هذا الملف على هيكل مادة مقسّمة بفصولها ومواضيعها. يمكنك إضافتها كمادة جديدة مستقلة بضغطة واحدة أو دمج فصول مختارة في مادة موجودة.",
+      "packageBadge": "حزمة مادة كاملة",
+      "packageChaptersCount": "{count} فصول",
+      "packageGuidesCount": "{count} شروحات",
+      "packageModeNewSubject": "مادة جديدة كاملة",
+      "packageModeExistingSubject": "إضافة فصول لمادة قائمة",
+      "packageSelectChaptersLabel": "الفصول المراد استيرادها ({selected} من {total})",
+      "packageSelectAll": "تحديد الكل",
+      "packageClearAll": "إلغاء الكل",
+      "packageNewCopyNote": "يُنشئ البرنامج نسخة مادة جديدة ومستقلة تماماً بكل فصولها وشروحاتها دون تعديل أي مادة قائمة لديك.",
+      "packageConfirmNewSubject": "استيراد المادة للمكتبة",
+      "packageConfirmAddChapters": "إضافة الفصول المختارة"
+    },
+    "packageTree": {
+      "title": "هيكل الملف",
+      "allChapters": "كل الفصول ({count})",
+      "chaptersCount": "{count} فصل",
+      "guidesCount": "{count} شرح",
+      "questionsShort": "{count} س",
+      "showingChapter": "عرض فصل: {name}",
+      "showAllBtn": "عرض الكل",
+      "studyGuideLabel": "شرح الفصل"
     },
     "livePreview": {
       "title": "المعاينة",

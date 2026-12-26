@@ -402,3 +402,145 @@ B: Hidden
     active_qs = qrepo.list_questions(chapter_id=ch_b_id, status="active")
     assert len(active_qs) == 1
     assert active_qs[0]["prompt"] == "Q2 after topic trash?"
+
+
+def test_full_subject_package_roundtrip_metadata_guides_glossary_duplicate_copy_and_selective_chapters(
+    seeded_db: DatabaseManager,
+) -> None:
+    """Exporting a full subject preserves metadata, study guides, and per-chapter glossary on fresh & selective imports."""
+    catalog = CatalogRepository(seeded_db)
+    qrepo = QuestionRepository(seeded_db)
+    grepo = GlossaryRepository(seeded_db)
+
+    sub = catalog.create_subject(
+        subject_id="pkg_orig_sub",
+        name="بيانات ضخمة",
+        name_en="Big Data",
+        code="IS303",
+        description="Complete Big Data course package",
+        icon="database",
+        color="#10b981",
+    )
+    ch1 = catalog.create_chapter(
+        subject_id=sub["id"],
+        chapter_id="pkg-ch1",
+        name="الفصل الأول: هادوب",
+        name_en="Hadoop Basics",
+        description="HDFS & MapReduce overview",
+        meta={
+            "study_guides": [
+                {
+                    "id": "g-hadoop-1",
+                    "title": "شرح معمارية Hadoop",
+                    "content": "# Hadoop Architecture\n\nDelimiter safety check:\n>>>\nEnd of guide.",
+                    "stripImages": True,
+                    "updatedAt": "2026-01-01T00:00:00Z",
+                }
+            ]
+        },
+    )
+    ch2 = catalog.create_chapter(
+        subject_id=sub["id"],
+        chapter_id="pkg-ch2",
+        name="الفصل الثاني: سبارك",
+        name_en="Apache Spark",
+        description="In-memory RDD processing",
+    )
+    t1 = catalog.create_topic(chapter_id=ch1["id"], title="HDFS", slug="hdfs")
+    t2 = catalog.create_topic(chapter_id=ch2["id"], title="Spark Core", slug="spark-core")
+    grepo.upsert_term(
+        subject_id=sub["id"],
+        chapter_id=ch1["id"],
+        topic_id=t1["id"],
+        term="NameNode",
+        ar="العقدة الرئيسية",
+        definition="Manages HDFS namespace metadata",
+        source="sdtf",
+    )
+    grepo.upsert_term(
+        subject_id=sub["id"],
+        chapter_id=ch2["id"],
+        topic_id=t2["id"],
+        term="RDD",
+        ar="مجموعة بيانات موزعة مرنة",
+        definition="Immutable fault-tolerant distributed dataset",
+        source="sdtf",
+    )
+    qrepo.create_question(
+        subject_id=sub["id"],
+        chapter_id=ch1["id"],
+        topic_id=t1["id"],
+        qtype="tf",
+        prompt="HDFS stores files in replicated blocks.",
+        payload={"answer": True},
+    )
+    qrepo.create_question(
+        subject_id=sub["id"],
+        chapter_id=ch2["id"],
+        topic_id=t2["id"],
+        qtype="tf",
+        prompt="Spark caches intermediate RDDs in memory.",
+        payload={"answer": True},
+    )
+
+    exported = serialize_subject(seeded_db, sub["id"])
+    assert "Icon: database" in exported
+    assert "Color: #10b981" in exported
+    assert "Desc: Complete Big Data course package" in exported
+    assert "Desc: HDFS & MapReduce overview" in exported
+    assert "<<<Guide: شرح معمارية Hadoop" in exported
+    assert r"\>>>" in exported
+
+    parsed = parse_import(exported)
+    assert parsed["valid"] is True
+    assert parsed["subjects"][0]["icon"] == "database"
+    assert parsed["subjects"][0]["color"] == "#10b981"
+    assert parsed["subjects"][0]["description"] == "Complete Big Data course package"
+    assert len(parsed["chapters"]) == 2
+    assert len(parsed["chapters"][0]["guides"]) == 1
+    assert ">>>" in parsed["chapters"][0]["guides"][0]["content"]
+    assert {g["term"]: g["chapter_id"] for g in parsed["glossary"]} == {
+        "NameNode": "pkg-ch1",
+        "RDD": "pkg-ch2",
+    }
+
+    # Import as an independent new subject copy (simulating receiver or duplicate import)
+    imported = import_sdtf_bundle(seeded_db, exported, force_new_subject=True)
+    assert imported["ok"] is True
+    assert len(imported["created_subjects"]) == 1
+    new_sid = imported["created_subjects"][0]
+    assert new_sid != sub["id"]
+    assert len(imported["created_chapters"]) == 2
+    assert imported["guides_upserted"] == 1
+    assert imported["glossary_upserted"] == 2
+    assert len(imported["created_questions"]) == 2
+
+    new_sub = catalog.get_subject(new_sid)
+    assert new_sub is not None
+    assert new_sub["icon"] == "database"
+    assert new_sub["color"] == "#10b981"
+    assert new_sub["description"] == "Complete Big Data course package"
+
+    new_ch1 = catalog.get_chapter(imported["created_chapters"][0])
+    new_ch2 = catalog.get_chapter(imported["created_chapters"][1])
+    assert new_ch1 is not None and new_ch2 is not None
+    assert new_ch1["description"] == "HDFS & MapReduce overview"
+    assert len(new_ch1["meta"].get("study_guides", [])) == 1
+    assert ">>>" in new_ch1["meta"]["study_guides"][0]["content"]
+    # Glossary terms landed strictly in their respective chapters (not all dumped in Ch1!)
+    assert [t["term"] for t in grepo.list_terms(chapter_id=new_ch1["id"])] == ["NameNode"]
+    assert [t["term"] for t in grepo.list_terms(chapter_id=new_ch2["id"])] == ["RDD"]
+
+    # Selective chapter import into an existing subject (only Ch2)
+    selective = import_sdtf_bundle(
+        seeded_db,
+        exported,
+        target_subject_id=new_sid,
+        force_new_chapters=True,
+        selected_chapter_ids=["pkg-ch2"],
+    )
+    assert selective["ok"] is True
+    assert selective["created_subjects"] == []
+    assert len(selective["created_chapters"]) == 1
+    assert len(selective["created_questions"]) == 1
+    assert len(catalog.list_chapters(new_sid, status="active")) == 3
